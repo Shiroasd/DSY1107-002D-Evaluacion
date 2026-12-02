@@ -157,6 +157,22 @@
 						"header": [],
 						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/topics/{{KAFKA_DEMO_TOPIC}}?confirm={{KAFKA_DEMO_TOPIC}}"
 					}
+				},
+				{
+					"name": "Listar listeners Kafka",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/listeners"
+					}
+				},
+				{
+					"name": "Reanudar listener Kafka detenido",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/listeners/inventario-analitica/resume"
+					}
 				}
 			]
 		},
@@ -545,6 +561,68 @@
 							"raw": "{\n  \"queueName\": \"demo.pedidos.queue\",\n  \"exchangeName\": \"demo.pedidos.exchange\",\n  \"routingKey\": \"pedidos.#\"\n}"
 						},
 						"url": "{{BASE_URL}}/admin/rabbitmq/bindings?confirm=demo.pedidos.queue"
+					}
+				}
+			]
+		},
+		{
+			"name": "5. Streaming Kafka (Historial, Alertas y Analítica)",
+			"item": [
+				{
+					"name": "Health Check Backend (GET 200 OK)",
+					"request": {
+						"auth": {"type": "noauth"},
+						"method": "GET",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/../healthz"
+					}
+				},
+				{
+					"name": "Listar Movimientos de Inventario (GET 200 OK)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{BASE_URL}}/movimientos?page=0&size=20&orden=desc"
+					}
+				},
+				{
+					"name": "Movimientos por Producto (GET 200 OK)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{BASE_URL}}/products/1/movimientos?page=0&size=20&orden=asc"
+					}
+				},
+				{
+					"name": "Listar Alertas Críticas Kafka (GET 200 OK)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{BASE_URL}}/alertas?page=0&size=20"
+					}
+				},
+				{
+					"name": "Resumen Analítica de Inventario (GET 200 OK)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{BASE_URL}}/analytics/inventory/summary"
+					}
+				},
+				{
+					"name": "Métricas por Producto (GET 200 OK)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{BASE_URL}}/analytics/inventory/products?page=0&size=20"
+					}
+				},
+				{
+					"name": "Top Productos Más Activos (GET 200 OK)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{BASE_URL}}/analytics/inventory/top-products?limit=5"
 					}
 				}
 			]

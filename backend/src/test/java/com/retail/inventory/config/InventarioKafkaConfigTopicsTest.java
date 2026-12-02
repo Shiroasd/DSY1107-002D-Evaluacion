@@ -12,8 +12,13 @@ class InventarioKafkaConfigTopicsTest {
     private final InventarioKafkaConfig config = new InventarioKafkaConfig();
 
     @Test
-    void declaresBusinessTopicsWithThreePartitionsAndQuorumOfTwo() {
-        var topics = List.of(config.movimientosTopic(3, 2), config.alertasTopic(3, 2));
+    void declaresBusinessAndDlqTopicsWithThreePartitionsAndQuorumOfTwo() {
+        var topics = List.of(
+            config.movimientosTopic(3, 2),
+            config.alertasTopic(3, 2),
+            config.movimientosDlqTopic(3, 2),
+            config.alertasDlqTopic(3, 2)
+        );
         assertThat(topics).allSatisfy(topic -> {
             assertThat(topic.numPartitions()).isEqualTo(3);
             assertThat(topic.replicationFactor()).isEqualTo((short) 3);

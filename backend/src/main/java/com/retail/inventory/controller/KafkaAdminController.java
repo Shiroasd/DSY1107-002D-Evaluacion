@@ -24,6 +24,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
@@ -44,6 +46,7 @@ public class KafkaAdminController {
     private static final String MANAGED_NAME = "demo[.][a-zA-Z0-9][a-zA-Z0-9._-]{0,243}";
     private final Admin admin;
     private final KafkaConsumerGroupService groups;
+    private final KafkaListenerEndpointRegistry listeners;
 
     @Value("${app.kafka.allow-topic-deletion:false}")
     private boolean allowTopicDeletion;
@@ -100,6 +103,48 @@ public class KafkaAdminController {
             throw new BadRequestException("Identificador de grupo invalido");
         }
         return groups.describe(groupId);
+    }
+
+    @GetMapping("/listeners")
+    public List<ListenerStatus> listarListeners() {
+        return listeners.getListenerContainers().stream()
+            .map(this::toListenerStatus)
+            .sorted(java.util.Comparator.comparing(ListenerStatus::listenerId))
+            .toList();
+    }
+
+    @PostMapping("/listeners/{listenerId}/resume")
+    public ListenerStatus reanudarListener(@PathVariable String listenerId) {
+        if (!listenerId.matches("[a-zA-Z0-9._-]{1,120}")) {
+            throw new BadRequestException("Identificador de listener invalido");
+        }
+        MessageListenerContainer container = listeners.getListenerContainer(listenerId);
+        if (container == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Listener no encontrado");
+        }
+        if (container.isPauseRequested()) {
+            container.resume();
+        }
+        if (!container.isRunning()) {
+            container.start();
+        }
+        log.info("Listener Kafka reanudado listenerId={} running={}", listenerId, container.isRunning());
+        return toListenerStatus(container);
+    }
+
+    private ListenerStatus toListenerStatus(MessageListenerContainer container) {
+        var assigned = container.getAssignedPartitions() == null ? List.<String>of()
+            : container.getAssignedPartitions().stream()
+                .map(tp -> tp.topic() + "-" + tp.partition())
+                .sorted()
+                .toList();
+        return new ListenerStatus(
+            container.getListenerId(),
+            container.getGroupId(),
+            container.isRunning(),
+            container.isPauseRequested(),
+            assigned
+        );
     }
 
     @PostMapping("/topics")
@@ -252,5 +297,9 @@ public class KafkaAdminController {
     }
 
     public record TopicSetting(String value, String source, boolean explicit) {
+    }
+
+    public record ListenerStatus(String listenerId, String groupId, boolean running,
+                                 boolean pauseRequested, List<String> assignedPartitions) {
     }
 }

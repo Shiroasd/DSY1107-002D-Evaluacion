@@ -61,6 +61,8 @@ import java.util.concurrent.TimeUnit;
 
 import static com.retail.inventory.config.InventarioKafkaConfig.TOPIC;
 import static com.retail.inventory.config.InventarioKafkaConfig.TOPIC_ALERTAS;
+import static com.retail.inventory.config.InventarioKafkaConfig.TOPIC_ALERTAS_DLQ;
+import static com.retail.inventory.config.InventarioKafkaConfig.TOPIC_MOVIMIENTOS_DLQ;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -357,6 +359,7 @@ class InventarioKafkaIntegrationTest {
                 offset -> assertThat(offset.offset()).isGreaterThan(lastRecord.offset()));
         });
         verify(alertService, times(2)).registrar(argThat(e -> e != null && e.eventId().equals(last.eventId())));
+        assertThat(readDlqPayloads(TOPIC_ALERTAS_DLQ, Long.toString(id), 3)).hasSize(3);
     }
 
     @Test
@@ -421,6 +424,7 @@ class InventarioKafkaIntegrationTest {
             assertThat(history.findAll()).filteredOn(e -> e.getProductoId().equals(productId))
                 .extracting(MovimientoInventario::getEventId)
                 .containsExactlyInAnyOrder(first.eventId(), last.eventId()));
+        assertThat(readDlqPayloads(TOPIC_MOVIMIENTOS_DLQ, key, 2)).hasSizeGreaterThanOrEqualTo(2);
     }
 
     @Test
@@ -489,6 +493,11 @@ class InventarioKafkaIntegrationTest {
         });
         assertThat(metrics.findById(id)).isEmpty();
 
+        var admin = jwt().jwt(token -> token.claim("roles", List.of("Admin")));
+        mvc.perform(get("/api/v1/admin/kafka/listeners")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/admin/kafka/listeners").with(jwt())).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/admin/kafka/listeners/unknown-id/resume").with(admin)).andExpect(status().isNotFound());
+
         var unavailable = new TransientDataAccessResourceException("Fallo de persistencia de prueba");
         doThrow(unavailable, unavailable, unavailable).doCallRealMethod().when(analytics)
             .procesar(argThat(event -> event != null && second.eventId().equals(event.eventId())));
@@ -504,7 +513,11 @@ class InventarioKafkaIntegrationTest {
                 assertThat(metrics.findById(id).orElseThrow().getMovimientos()).isEqualTo(1);
                 assertThat(offset(ANALYTICS_GROUP, failed)).isEqualTo(failed.offset());
             });
-            listener.start();
+            mvc.perform(get("/api/v1/admin/kafka/listeners").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.listenerId == 'inventario-analitica')].running").value(false));
+            mvc.perform(post("/api/v1/admin/kafka/listeners/inventario-analitica/resume").with(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.running").value(true));
             await().atMost(20, TimeUnit.SECONDS).untilAsserted(() -> {
                 assertThat(offset(ANALYTICS_GROUP, failed)).isEqualTo(failed.offset() + 1);
                 assertThat(metrics.findById(id).orElseThrow().getUnidadesIngresadas()).isEqualTo(5);
@@ -514,6 +527,90 @@ class InventarioKafkaIntegrationTest {
                 listener.start();
             }
         }
+    }
+
+    @Test
+    void consumerGroupDistributesPartitionsAndRebalancesAcrossMembers() throws Exception {
+        var admin = jwt().jwt(token -> token.claim("roles", List.of("Admin")));
+        String topic = "demo.rebalance." + UUID.randomUUID();
+        String group = "demo-rebalance-" + UUID.randomUUID();
+        String route = ADMIN_GROUPS + "/" + group;
+        kafka.addTopics(new NewTopic(topic, 3, (short) 1));
+
+        var props1 = KafkaTestUtils.consumerProps(group, "false", kafka);
+        props1.put(org.apache.kafka.clients.consumer.ConsumerConfig.CLIENT_ID_CONFIG, "member-1");
+        var props2 = KafkaTestUtils.consumerProps(group, "false", kafka);
+        props2.put(org.apache.kafka.clients.consumer.ConsumerConfig.CLIENT_ID_CONFIG, "member-2");
+        var props3 = KafkaTestUtils.consumerProps(group, "false", kafka);
+        props3.put(org.apache.kafka.clients.consumer.ConsumerConfig.CLIENT_ID_CONFIG, "member-3");
+
+        try (var c1 = new KafkaConsumer<>(props1, new StringDeserializer(), new StringDeserializer());
+             var c2 = new KafkaConsumer<>(props2, new StringDeserializer(), new StringDeserializer())) {
+            c1.subscribe(List.of(topic));
+            c2.subscribe(List.of(topic));
+            awaitAssignment(() -> {
+                c1.poll(Duration.ofMillis(100));
+                c2.poll(Duration.ofMillis(100));
+                return c1.assignment().size() + c2.assignment().size() == 3
+                    && !c1.assignment().isEmpty() && !c2.assignment().isEmpty();
+            });
+            mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("STABLE"))
+                .andExpect(jsonPath("$.members.length()").value(2));
+
+            try (var c3 = new KafkaConsumer<>(props3, new StringDeserializer(), new StringDeserializer())) {
+                c3.subscribe(List.of(topic));
+                awaitAssignment(() -> {
+                    c1.poll(Duration.ofMillis(100));
+                    c2.poll(Duration.ofMillis(100));
+                    c3.poll(Duration.ofMillis(100));
+                    return c1.assignment().size() == 1 && c2.assignment().size() == 1 && c3.assignment().size() == 1;
+                });
+                mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.state").value("STABLE"))
+                    .andExpect(jsonPath("$.members.length()").value(3))
+                    .andExpect(jsonPath("$.members[0].assignments.length()").value(1))
+                    .andExpect(jsonPath("$.members[1].assignments.length()").value(1))
+                    .andExpect(jsonPath("$.members[2].assignments.length()").value(1));
+            }
+            awaitAssignment(() -> {
+                c1.poll(Duration.ofMillis(100));
+                c2.poll(Duration.ofMillis(100));
+                return c1.assignment().size() + c2.assignment().size() == 3
+                    && !c1.assignment().isEmpty() && !c2.assignment().isEmpty();
+            });
+            mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.members.length()").value(2));
+        }
+    }
+
+    private void awaitAssignment(java.util.function.BooleanSupplier condition) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (System.nanoTime() < deadline) {
+            if (condition.getAsBoolean()) {
+                return;
+            }
+        }
+        assertThat(condition.getAsBoolean()).isTrue();
+    }
+
+    private List<String> readDlqPayloads(String dlqTopic, String key, int expectedMin) {
+        var props = KafkaTestUtils.consumerProps("dlq-verify-" + UUID.randomUUID(), "true", kafka);
+        props.put(org.apache.kafka.clients.consumer.ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        List<String> payloads = new java.util.ArrayList<>();
+        try (var consumer = new KafkaConsumer<>(props, new StringDeserializer(),
+            new org.apache.kafka.common.serialization.ByteArrayDeserializer())) {
+            consumer.subscribe(List.of(dlqTopic));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            while (payloads.size() < expectedMin && System.nanoTime() < deadline) {
+                for (var record : consumer.poll(Duration.ofMillis(200))) {
+                    if (key.equals(record.key()) && record.headers().lastHeader("kafka_dlt-original-topic") != null) {
+                        payloads.add(new String(record.value(), java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        }
+        return payloads;
     }
 
     private long offset(String group, RecordMetadata record) throws Exception {

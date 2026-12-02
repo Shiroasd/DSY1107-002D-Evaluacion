@@ -1,0 +1,27 @@
+Comando ejecutado: cd backend; .\mvnw.cmd verify
+Fecha: 2026-12-02T19:18:16-03:00
+JDK: OpenJDK 21.0.13.1 (release Java 17)
+
+Resumen por clase de prueba:
+- com.retail.inventory.config.CloudStockAudienceTest: Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 (0.293 s)
+- com.retail.inventory.config.InventarioKafkaConfigTopicsTest: Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 (0.083 s)
+- com.retail.inventory.consumer.MessageAckHandlerTest: Tests run: 4, Failures: 0, Errors: 0, Skipped: 0 (2.937 s)
+- com.retail.inventory.controller.ProductSecurityTest: Tests run: 10, Failures: 0, Errors: 0, Skipped: 0 (21.83 s)
+- com.retail.inventory.controller.RabbitAdminSecurityTest: Tests run: 9, Failures: 0, Errors: 0, Skipped: 0 (2.975 s)
+- com.retail.inventory.InventarioAlertaProducerTest: Tests run: 5, Failures: 0, Errors: 0, Skipped: 0 (0.704 s)
+- com.retail.inventory.InventarioKafkaConcurrencyTest: Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 (12.36 s)
+- com.retail.inventory.InventarioKafkaIntegrationTest: Tests run: 11, Failures: 0, Errors: 0, Skipped: 0 (25.49 s)
+- com.retail.inventory.InventarioKafkaRecoveryTest: Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 (15.76 s)
+- com.retail.inventory.InventarioMensajeriaAisladaTest: Tests run: 1, Failures: 0, Errors: 0, Skipped: 1 (omitida por ausencia de CLOUDSTOCK_ISOLATED_RABBIT_TEST=true y daemon Docker detenido)
+- com.retail.inventory.InventarioMovimientoProducerTest: Tests run: 3, Failures: 0, Errors: 0, Skipped: 0 (0.030 s)
+- com.retail.inventory.InventoryBackendApplicationTests: Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 (1.628 s)
+- com.retail.inventory.messaging.ConfirmedRabbitPublisherTest: Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 (0.371 s)
+- com.retail.inventory.messaging.ConsumerTest: Tests run: 4, Failures: 0, Errors: 0, Skipped: 0 (0.102 s)
+- com.retail.inventory.messaging.InventoryEventPublisherTest: Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 (0.041 s)
+- com.retail.inventory.service.KafkaConsumerGroupServiceTest: Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 (0.008 s)
+- com.retail.inventory.service.RabbitAdminServiceTest: Tests run: 9, Failures: 0, Errors: 0, Skipped: 0 (0.192 s)
+
+Total acumulado Maven:
+Tests run: 68, Failures: 0, Errors: 0, Skipped: 1
+Artefacto empaquetado: backend/target/inventory-backend-1.0.0.jar
+Resultado: BUILD SUCCESS (Total time: 01:42 min)

@@ -1,0 +1,18 @@
+Validaciones de infraestructura, scripts y coleccion Postman (2026-12-02):
+
+1) Validacion de manifiestos Docker Compose (valores ficticios en proceso local):
+   - docker compose -f docker/docker-compose.kafka.yml config --quiet -> exit 0
+   - docker compose -f docker/docker-compose.yml config --quiet -> exit 0
+   - docker compose -f docker/docker-compose.deploy.yml --profile database --profile admin config --quiet -> exit 0
+
+2) Validacion sintactica de scripts y Postman:
+   - scripts/kafka-admin.ps1 (PowerShell AST parser) -> kafka-admin.ps1 syntax OK
+   - scripts/kafka-admin.sh -> creado para entorno bash/Linux
+   - Retail_Inventory_API.postman_collection.json (ConvertFrom-Json) -> Postman JSON OK
+     Incluye carpetas: Kafka Admin (incluyendo /listeners y /listeners/{id}/resume),
+     1. Categorias, 2. Productos, 3. Pruebas de Validacion y Seguridad,
+     4. RabbitMQ Admin y 5. Streaming Kafka (/movimientos, /alertas, /analytics/inventory/*, /healthz).
+
+3) Estado del daemon Docker en esta estacion durante la sesion:
+   - docker info -> failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine (Docker Desktop detenido).
+   - Para ejecucion en vivo con contenedores reales (Kafka 3 brokers + ZooKeeper + Kafka UI + RabbitMQ 2 nodos + InventarioMensajeriaAisladaTest), iniciar Docker Desktop y seguir README.md.
