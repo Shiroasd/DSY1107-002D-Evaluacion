@@ -32,18 +32,11 @@ public class CustomAuthenticationEntryPoint implements AuthenticationEntryPoint 
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
 
-        String authHeader = request.getHeader("Authorization");
-        String detailReason = (authHeader == null || authHeader.isBlank())
-                ? "Token JWT ausente en la cabecera Authorization."
-                : authException.getMessage();
-
-        System.err.println("[SECURITY 401] URI: " + request.getRequestURI() + " | AuthHeader presente: " + (authHeader != null) + " | Razón: " + detailReason);
-
         ErrorResponseDto errorDto = ErrorResponseDto.builder()
                 .timestamp(LocalDateTime.now())
                 .status(HttpStatus.UNAUTHORIZED.value())
                 .error("Unauthorized")
-                .message("Acceso no autorizado: " + detailReason)
+                .message("Se requiere un token de acceso válido.")
                 .path(request.getRequestURI())
                 .build();
 

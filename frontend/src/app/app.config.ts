@@ -17,7 +17,7 @@ import {
   MsalBroadcastService
 } from '@azure/msal-angular';
 import { switchMap } from 'rxjs/operators';
-import { Observable, throwError } from 'rxjs';
+import { Observable, tap, throwError } from 'rxjs';
 import { routes } from './app.routes';
 import { environment } from '../environments/environment';
 import { AuthService } from './services/auth.service';
@@ -30,10 +30,7 @@ export function loggerCallback(logLevel: LogLevel, message: string) {
 
 export function getRedirectUri(): string {
   if (typeof window !== 'undefined') {
-    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-      return 'http://localhost:4200';
-    }
-    return window.location.origin.endsWith('/') ? window.location.origin : `${window.location.origin}/`;
+    return new URL('/', window.location.origin).href;
   }
   return environment.msalConfig.auth.redirectUri;
 }
@@ -77,7 +74,11 @@ export class MsalInterceptor implements HttpInterceptor {
 
     return this.authService.acquireToken().pipe(
       switchMap(token => token
-        ? next.handle(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }))
+        ? next.handle(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })).pipe(
+          tap({ error: error => {
+            if (error instanceof HttpErrorResponse && error.status === 401) this.authService.rejectApiToken(token);
+          } })
+        )
         : throwError(() => new HttpErrorResponse({
             status: 401, statusText: 'Se requiere una sesión de CloudStock', url: req.url
           })))

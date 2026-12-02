@@ -6,9 +6,9 @@
     </div>
   </div>
 
-  <div class="content-grid">
+  <div class="content-grid" [class.read-only]="!permissions().create">
     <!-- Formulario de Nueva Categoría -->
-    <div class="form-card">
+    <div class="form-card" *ngIf="permissions().create">
       <div class="card-title-group">
         <div class="icon-folder">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -17,11 +17,6 @@
         </div>
         <h3 class="card-title">Nueva Categoría</h3>
       </div>
-      <p class="role-warning">
-        <span class="warning-badge">Requiere Rol Admin</span>
-        Esta operación emitirá una petición POST validada por Microsoft Entra ID.
-      </p>
-
       <form [formGroup]="categoryForm" (ngSubmit)="onSubmit()" class="category-form">
         <div class="form-group">
           <label for="cat-name" class="form-label">Nombre de Categoría *</label>

@@ -1,42 +1,28 @@
 package com.retail.inventory.config;
 
+import java.util.Arrays;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-/**
- * Configuración explícita de CORS a nivel de Spring Web MVC.
- * Habilita peticiones cruzadas originadas desde la dirección IP pública del Frontend desplegado en AWS:
- * https://32.193.45.223/
- */
 @Configuration
-public class CorsConfig implements WebMvcConfigurer {
+public class CorsConfig {
+    @Value("${app.cors.allowed-origins:}")
+    private String origins;
 
-    @Override
-    public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/**")
-                .allowedOrigins(
-                        "https://32.193.45.223",
-                        "https://32.193.45.223/",
-                        "http://32.193.45.223",
-                        "http://32.193.45.223/",
-                        "http://localhost:4200",
-                        "http://localhost:4200/",
-                        "http://127.0.0.1:4200",
-                        "http://127.0.0.1:4200/"
-                )
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders(
-                        "Authorization",
-                        "Content-Type",
-                        "Accept",
-                        "Origin",
-                        "X-Requested-With",
-                        "Access-Control-Request-Method",
-                        "Access-Control-Request-Headers"
-                )
-                .exposedHeaders("Authorization", "Location")
-                .allowCredentials(true)
-                .maxAge(3600);
+    CorsConfigurationSource configurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(Arrays.stream(origins.split(","))
+                .map(String::trim).filter(origin -> !origin.isEmpty() && !origin.contains("*")).toList());
+        configuration.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With"));
+        configuration.setExposedHeaders(List.of("Location"));
+        configuration.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", configuration);
+        return source;
     }
 }

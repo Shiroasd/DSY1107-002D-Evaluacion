@@ -35,14 +35,15 @@ public class ReposicionConsumer {
 
         log.info("[{}] Mensaje recibido. DeliveryTag: {}", NAME, tag);
         try {
-            if (evento == null || evento.getSku() == null || evento.getSku().isBlank() || evento.getStockActual() == null) {
+            if (!StockModificadoEvent.esValido(evento)) {
                 throw new IllegalArgumentException("Evento de reposición inválido: SKU o stock actual ausente");
             }
             log.info("[{}] SOLICITUD DE REPOSICIÓN generada -> sku={}, producto={}, stock actual={}",
                     NAME, evento.getSku(), evento.getNombre(), evento.getStockActual());
-            ackHandler.ack(channel, tag, NAME);
         } catch (Exception ex) {
             ackHandler.fail(channel, tag, redelivered, ex, NAME);
+            return;
         }
+        ackHandler.ack(channel, tag, NAME);
     }
 }

@@ -16,11 +16,21 @@ import com.retail.inventory.service.InventoryEventPublisher;
 import com.retail.inventory.service.ProductService;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.DeleteTopicsResult;
+import org.apache.kafka.clients.admin.DescribeTopicsResult;
+import org.apache.kafka.clients.admin.ListConsumerGroupsResult;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.admin.TopicDescription;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.KafkaFuture;
+import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.TopicPartitionInfo;
+import org.apache.kafka.common.internals.KafkaFutureImpl;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,8 +52,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -55,6 +67,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -81,6 +94,7 @@ class InventarioKafkaIntegrationTest {
     private static final String ANALYTICS = "/api/v1/analytics/inventory";
     private static final String ANALYTICS_GROUP = "inventario-analitica-group";
     private static final String ADMIN_TOPICS = "/api/v1/admin/kafka/topics";
+    private static final String ADMIN_GROUPS = "/api/v1/admin/kafka/consumer-groups";
     private static final SimpleGrantedAuthority ADMIN = new SimpleGrantedAuthority("ROLE_ADMIN");
 
     @Autowired MockMvc mvc;
@@ -97,6 +111,159 @@ class InventarioKafkaIntegrationTest {
     @SpyBean AlertaInventarioService alertService;
     @SpyBean AnaliticaInventarioService analytics;
     @SpyBean(name = "kafkaAdminClient") Admin adminClient;
+
+    @Test
+    void kafkaAdminReportsMixedReplicationAndUnavailablePartitions() throws Exception {
+        var admin = jwt().jwt(token -> token.claim("roles", List.of("Admin")));
+        String topic = "demo." + UUID.randomUUID();
+        kafka.addTopics(new NewTopic(topic, 2, (short) 1).configs(Map.of("min.insync.replicas", "2")));
+        var first = new Node(0, "broker-0", 29092);
+        var second = new Node(1, "broker-1", 29092);
+        var description = new TopicDescription(topic, false, List.of(
+            new TopicPartitionInfo(0, null, List.of(first, second), List.of(first)),
+            new TopicPartitionInfo(1, first, List.of(first), List.of(first))));
+        var result = mock(DescribeTopicsResult.class);
+        when(result.topicNameValues()).thenReturn(Map.of(topic, KafkaFuture.completedFuture(description)));
+        doReturn(result).when(adminClient).describeTopics(List.of(topic));
+        try {
+            mvc.perform(get(ADMIN_TOPICS + "/" + topic).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.replicationFactor").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.mixedReplicationFactors").value(true))
+                .andExpect(jsonPath("$.partitions[0].replicationFactor").value(2))
+                .andExpect(jsonPath("$.partitions[1].replicationFactor").value(1))
+                .andExpect(jsonPath("$.partitionsWithoutLeader[0]").value(0))
+                .andExpect(jsonPath("$.underReplicatedPartitions[0]").value(0))
+                .andExpect(jsonPath("$.partitionsBelowMinIsr.length()").value(2));
+        } finally {
+            doCallRealMethod().when(adminClient).describeTopics(List.of(topic));
+        }
+    }
+
+    @Test
+    void kafkaAdminUpdatesOnlyDemoTopics() throws Exception {
+        var admin = jwt().jwt(token -> token.claim("roles", List.of("Admin")));
+        String name = "demo." + UUID.randomUUID();
+        String route = ADMIN_TOPICS + "/" + name;
+        String body = "{\"name\":\"" + name + "\",\"partitions\":1,\"replicationFactor\":";
+        mvc.perform(post(ADMIN_TOPICS).with(admin).contentType(MediaType.APPLICATION_JSON)
+            .content(body + "3,\"retentionMs\":86400000}")).andExpect(status().isBadRequest());
+        mvc.perform(post(ADMIN_TOPICS).with(admin).contentType(MediaType.APPLICATION_JSON)
+            .content(body + "1,\"retentionMs\":86400000}")).andExpect(status().isCreated());
+        for (String invalid : List.of("{}", "{\"retentionMs\":-2}", "{\"cleanupPolicy\":\"purge\"}",
+            "{\"retentionMs\":3600000,\"min.insync.replicas\":2}")) {
+            mvc.perform(patch(route + "/config").with(admin).contentType(MediaType.APPLICATION_JSON).content(invalid))
+                .andExpect(status().isBadRequest());
+        }
+        String config = "{\"retentionMs\":3600000,\"retentionBytes\":1048576,\"cleanupPolicy\":\"compact,delete\"}";
+        mvc.perform(patch(route + "/config").with(admin).contentType(MediaType.APPLICATION_JSON).content(config))
+            .andExpect(status().isNoContent());
+        mvc.perform(patch(route + "/partitions").with(admin).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"partitions\":3}")).andExpect(status().isNoContent());
+        mvc.perform(patch(route + "/partitions").with(admin).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"partitions\":2}")).andExpect(status().isConflict());
+        mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.partitionCount").value(3))
+            .andExpect(jsonPath("$.replicationFactor").value(1))
+            .andExpect(jsonPath("$.mixedReplicationFactors").value(false))
+            .andExpect(jsonPath("$.retentionMs").value("3600000"))
+            .andExpect(jsonPath("$.retentionBytes").value("1048576"))
+            .andExpect(jsonPath("$.cleanupPolicy").value(org.hamcrest.Matchers.containsString("compact")))
+            .andExpect(jsonPath("$.minInSyncReplicas").value(1))
+            .andExpect(jsonPath("$.configurations['retention.ms'].explicit").value(true))
+            .andExpect(jsonPath("$.configurations['min.insync.replicas'].explicit").value(false))
+            .andExpect(jsonPath("$.partitionsWithoutLeader").isEmpty())
+            .andExpect(jsonPath("$.underReplicatedPartitions").isEmpty());
+        for (String topic : List.of(TOPIC, TOPIC_ALERTAS, "__consumer_offsets")) {
+            mvc.perform(patch(ADMIN_TOPICS + "/" + topic + "/config").with(admin)
+                .contentType(MediaType.APPLICATION_JSON).content(config)).andExpect(status().isForbidden());
+            mvc.perform(patch(ADMIN_TOPICS + "/" + topic + "/partitions").with(admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"partitions\":4}")).andExpect(status().isForbidden());
+        }
+        mvc.perform(patch(ADMIN_TOPICS + "/demo.missing/config").with(admin)
+            .contentType(MediaType.APPLICATION_JSON).content(config)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void kafkaAdminReportsActiveEmptyAndMissingGroups() throws Exception {
+        var admin = jwt().jwt(token -> token.claim("roles", List.of("Admin")));
+        mvc.perform(get(ADMIN_GROUPS)).andExpect(status().isUnauthorized());
+        mvc.perform(get(ADMIN_GROUPS).with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_OT.Admin"))))
+            .andExpect(status().isForbidden());
+        String group = "demo-group-" + UUID.randomUUID();
+        String route = ADMIN_GROUPS + "/" + group;
+        mvc.perform(get(route).with(admin)).andExpect(status().isNotFound());
+        String topic = "demo." + UUID.randomUUID();
+        kafka.addTopics(new NewTopic(topic, 2, (short) 1));
+        var p0 = new TopicPartition(topic, 0);
+        try (var producer = movementProducer()) {
+            producer.send(new ProducerRecord<>(topic, 0, "key", "value")).get(10, TimeUnit.SECONDS);
+        }
+        try (var consumer = new KafkaConsumer<>(KafkaTestUtils.consumerProps(group, "false", kafka),
+            new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(topic));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+            while (consumer.assignment().size() < 2 && System.nanoTime() < deadline) {
+                consumer.poll(Duration.ofMillis(250));
+            }
+            assertThat(consumer.assignment()).hasSize(2);
+            mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("STABLE"))
+                .andExpect(jsonPath("$.members[0].consumerId").isNotEmpty())
+                .andExpect(jsonPath("$.members[0].clientId").isNotEmpty())
+                .andExpect(jsonPath("$.members[0].assignments.length()").value(2))
+                .andExpect(jsonPath("$.offsets[0].status").value("NO_COMMITTED_OFFSET"))
+                .andExpect(jsonPath("$.offsets[0].lag").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.offsets[1].emptyLog").value(true))
+                .andExpect(jsonPath("$.lagStatus").value("INDETERMINATE"));
+            consumer.commitSync(Map.of(p0, new OffsetAndMetadata(0)),
+                Duration.ofSeconds(5));
+            mvc.perform(get(ADMIN_GROUPS).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].groupId").value(org.hamcrest.Matchers.hasItem(group)));
+            mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.offsets[0].logStartOffset").value(0))
+                .andExpect(jsonPath("$.offsets[0].logEndOffset").value(1))
+                .andExpect(jsonPath("$.offsets[0].committedOffset").value(0))
+                .andExpect(jsonPath("$.offsets[0].lag").value(1))
+                .andExpect(jsonPath("$.knownLag").value(1))
+                .andExpect(jsonPath("$.totalLag").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.lagStatus").value("PARTIAL"));
+            consumer.commitSync(Map.of(p0, new OffsetAndMetadata(2)),
+                Duration.ofSeconds(5));
+            mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.offsets[0].status").value("AFTER_LOG_END"))
+                .andExpect(jsonPath("$.lagStatus").value("INDETERMINATE"));
+            consumer.commitSync(Map.of(p0, new OffsetAndMetadata(1)),
+                Duration.ofSeconds(5));
+        }
+        mvc.perform(get(route).with(admin)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.state").value("EMPTY"))
+            .andExpect(jsonPath("$.members").isEmpty())
+            .andExpect(jsonPath("$.totalLag").value(0))
+            .andExpect(jsonPath("$.lagStatus").value("COMPLETE"));
+    }
+
+    @Test
+    void kafkaAdminReportsTimeoutAndUnavailableBroker() throws Exception {
+        var admin = jwt().jwt(token -> token.claim("roles", List.of("Admin")));
+        var result = mock(ListConsumerGroupsResult.class);
+        when(result.all()).thenReturn(failedFuture(new org.apache.kafka.common.errors.TimeoutException("internal")));
+        doReturn(result).when(adminClient).listConsumerGroups();
+        try {
+            mvc.perform(get(ADMIN_GROUPS).with(admin)).andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.detail").value("Kafka no respondio dentro del plazo administrativo"));
+            when(result.all()).thenReturn(failedFuture(new org.apache.kafka.common.errors.NetworkException("internal")));
+            mvc.perform(get(ADMIN_GROUPS).with(admin)).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value("Kafka no pudo confirmar la operacion"));
+        } finally {
+            doCallRealMethod().when(adminClient).listConsumerGroups();
+        }
+    }
+
+    private <T> KafkaFuture<T> failedFuture(Throwable error) {
+        var future = new KafkaFutureImpl<T>();
+        future.completeExceptionally(error);
+        return future;
+    }
 
     @Test
     void crudPublishesAfterCommitAndHistoryIsQueryable() throws Exception {

@@ -1,7 +1,9 @@
 
 package com.retail.inventory.config;
 
-import com.retail.inventory.consumer.InventarioMovimientoValidator.MovimientoInvalidoException;
+import com.retail.inventory.consumer.InventarioMovimientoValidator.EventoInvalidoException;
+import com.retail.inventory.dto.InventarioMovimientoEvent;
+import com.retail.inventory.dto.InventarioAlertaEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -35,7 +37,7 @@ public class InventarioKafkaConfig {
     public static final String TOPIC_ALERTAS = "inventario.alertas";
 
     @Bean
-    ConcurrentKafkaListenerContainerFactory<Object, Object> analiticaKafkaListenerContainerFactory(
+    ConcurrentKafkaListenerContainerFactory<Object, Object> inventarioKafkaListenerContainerFactory(
         ConcurrentKafkaListenerContainerFactoryConfigurer configurer,
         ConsumerFactory<Object, Object> consumerFactory,
         DefaultErrorHandler inventarioKafkaErrorHandler,
@@ -49,7 +51,7 @@ public class InventarioKafkaConfig {
         configurer.configure(factory, consumerFactory);
         var errorHandler = new CommonDelegatingErrorHandler(new CommonContainerStoppingErrorHandler());
         errorHandler.setErrorHandlers(Map.of(
-            MovimientoInvalidoException.class, inventarioKafkaErrorHandler,
+            EventoInvalidoException.class, inventarioKafkaErrorHandler,
             DeserializationException.class, inventarioKafkaErrorHandler
         ));
         errorHandler.setCauseChainTraversing(true);
@@ -66,22 +68,27 @@ public class InventarioKafkaConfig {
     }
 
     @Bean
-    NewTopic movimientosTopic(@Value("${app.kafka.replication-factor}") int replicas) {
-        return TopicBuilder.name(TOPIC)
-            .partitions(3)
-            .replicas(replicas)
-            .config(TopicConfig.RETENTION_MS_CONFIG, "604800000")
-            .config(TopicConfig.CLEANUP_POLICY_CONFIG, TopicConfig.CLEANUP_POLICY_DELETE)
-            .build();
+    NewTopic movimientosTopic(@Value("${app.kafka.replication-factor}") int replicas,
+        @Value("${app.kafka.min-insync-replicas}") int minIsr) {
+        return inventarioTopic(TOPIC, replicas, minIsr);
     }
 
     @Bean
-    NewTopic alertasTopic(@Value("${app.kafka.replication-factor}") int replicas) {
-        return TopicBuilder.name(TOPIC_ALERTAS)
+    NewTopic alertasTopic(@Value("${app.kafka.replication-factor}") int replicas,
+        @Value("${app.kafka.min-insync-replicas}") int minIsr) {
+        return inventarioTopic(TOPIC_ALERTAS, replicas, minIsr);
+    }
+
+    private NewTopic inventarioTopic(String name, int replicas, int minIsr) {
+        if (minIsr < 1 || minIsr > replicas) {
+            throw new IllegalArgumentException("Kafka requiere que min.insync.replicas este entre 1 y RF");
+        }
+        return TopicBuilder.name(name)
             .partitions(3)
             .replicas(replicas)
             .config(TopicConfig.RETENTION_MS_CONFIG, "604800000")
             .config(TopicConfig.CLEANUP_POLICY_CONFIG, TopicConfig.CLEANUP_POLICY_DELETE)
+            .config(TopicConfig.MIN_IN_SYNC_REPLICAS_CONFIG, Integer.toString(minIsr))
             .build();
     }
 
@@ -89,16 +96,16 @@ public class InventarioKafkaConfig {
     DefaultErrorHandler inventarioKafkaErrorHandler() {
         var handler = new DefaultErrorHandler(
             (record, error) -> log.error(
-                "Evento Kafka omitido: topic={} partition={} offset={} error={}",
+                "Evento Kafka invalido descartado: topic={} partition={} offset={} eventId={} error={}",
                 record.topic(),
                 record.partition(),
                 record.offset(),
+                record.value() instanceof InventarioMovimientoEvent movement ? movement.eventId()
+                    : record.value() instanceof InventarioAlertaEvent alert ? alert.eventId() : null,
                 NestedExceptionUtils.getMostSpecificCause(error).getClass().getSimpleName()
             ),
-            new FixedBackOff(1000L, 2L)
+            new FixedBackOff(0L, 0L)
         );
-
-        handler.addNotRetryableExceptions(IllegalArgumentException.class);
 
         return handler;
     }

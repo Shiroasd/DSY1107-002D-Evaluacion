@@ -4,6 +4,7 @@ import { Observable, Subject, catchError, retry, throwError } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Product, ProductRequest } from '../models/product.model';
 import { Category, CategoryRequest } from '../models/category.model';
+import { InventoryAlert, InventoryMovement, InventoryPage } from '../models/inventory-stream.model';
 
 export interface ApiErrorMessage {
   status: number;
@@ -45,6 +46,16 @@ export class InventoryService {
 
   public getTopInventoryProducts(): Observable<InventoryActivity[]> {
     return this.http.get<InventoryActivity[]>(`${this.baseUrl}/analytics/inventory/top-products`);
+  }
+
+  getMovements(page: number, size: number, order: 'asc' | 'desc', productId?: number) {
+    let params = new HttpParams().set('page', page).set('size', size).set('orden', order);
+    if (productId !== undefined) params = params.set('productoId', productId);
+    return this.http.get<InventoryPage<InventoryMovement>>(`${this.baseUrl}/movimientos`, { params });
+  }
+
+  getCriticalAlerts(page: number, size: number) {
+    return this.http.get<InventoryPage<InventoryAlert>>(`${this.baseUrl}/alertas`, { params: { page, size } });
   }
 
   // --- PRODUCTOS ---
@@ -115,7 +126,7 @@ export class InventoryService {
       userMessage = 'Su token de autenticación no fue reconocido o ha expirado. Por favor, vuelva a iniciar sesión con su cuenta Microsoft Entra ID.';
     } else if (error.status === 403) {
       userTitle = 'Permisos Insuficientes (403 Acceso Denegado)';
-      userMessage = 'Esta operación requiere privilegios de Administrador (Rol "Admin" en Microsoft Entra ID). Los usuarios con permisos de vendedor u operador únicamente disponen de acceso de consulta.';
+      userMessage = 'Tu cuenta no tiene el permiso necesario para esta operación.';
     } else if (error.status === 404) {
       userTitle = 'Elemento No Encontrado (404)';
       userMessage = error.error?.message || 'El producto o categoría solicitado no fue encontrado en la base de datos.';

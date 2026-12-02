@@ -6,6 +6,28 @@ import {
 import { BehaviorSubject, Observable, catchError, defer, finalize, map, of, shareReplay, tap } from 'rxjs';
 import { UserProfile } from '../models/user-profile.model';
 import { environment } from '../../environments/environment';
+import { inventoryPermissions } from './inventory-permissions';
+
+interface AccessClaims {
+  aud?: string | string[];
+  exp?: number;
+  scp?: string | string[];
+  scope?: string | string[];
+  roles?: string | string[];
+  role?: string | string[];
+  'http://schemas.microsoft.com/ws/2008/06/identity/claims/role'?: string | string[];
+}
+
+function roleClaims(claims: AccessClaims | null): string[] {
+  return [claims?.roles, claims?.role, claims?.['http://schemas.microsoft.com/ws/2008/06/identity/claims/role']]
+    .flatMap(value => value ?? []).filter(value => typeof value === 'string' && !!value.trim()).map(value => value.trim());
+}
+
+function scopeClaims(claims: AccessClaims | null): string[] {
+  const value = claims?.scp ?? claims?.scope ?? [];
+  return typeof value === 'string' ? value.split(/\s+/).filter(Boolean)
+    : Array.isArray(value) ? value.filter(scope => typeof scope === 'string' && !!scope.trim()).map(scope => scope.trim()) : [];
+}
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -35,6 +57,7 @@ export class AuthService {
   readonly currentUser$ = this.profile.asObservable();
   readonly isAuthenticated$ = this.currentUser$.pipe(map(user => user !== null));
   readonly isAdmin$ = this.currentUser$.pipe(map(user => user?.isAdmin ?? false));
+  readonly inventoryPermissions$ = this.currentUser$.pipe(map(inventoryPermissions));
   readonly needsInteraction$ = this.needsInteraction.asObservable();
   isInteractionInProgress = true;
 
@@ -134,6 +157,13 @@ export class AuthService {
       ? token.value : null;
   }
 
+  rejectApiToken(token: string): void {
+    if (this.cachedToken?.value !== token || this.cachedToken.accountKey !== this.accountKey(this.getActiveAccount())) return;
+    this.cachedToken = undefined;
+    this.needsInteraction.next(true);
+    this.updateUserState();
+  }
+
   getActiveAccount(): AccountInfo | null {
     const active = this.msal.instance.getActiveAccount();
     if (active) {
@@ -165,11 +195,10 @@ export class AuthService {
     return audiences.length > 0
       && audiences.every(aud => aud === this.apiResource || aud === this.apiResource.replace(/^api:\/\//, ''))
       && typeof claims?.exp === 'number' && claims.exp * 1000 > Date.now() + 30000
-      && ((typeof claims.scp === 'string' && !!claims.scp.trim()) ||
-          (Array.isArray(claims.roles) && claims.roles.length > 0));
+      && (scopeClaims(claims).length > 0 || roleClaims(claims).length > 0);
   }
 
-  private parseJwt(token: string): { aud?: string | string[]; exp?: number; scp?: string; roles?: string[] } | null {
+  private parseJwt(token: string): AccessClaims | null {
     const parts = token.split('.');
     if (parts.length !== 3) {
       return null;
@@ -191,12 +220,12 @@ export class AuthService {
     }
     const token = this.getStoredToken();
     const claims = token ? this.parseJwt(token) : null;
-    const roles = Array.isArray(claims?.roles) ? claims.roles : [];
+    const roles = roleClaims(claims);
     this.profile.next({
       name: account.name || account.username || 'Usuario',
       username: account.username,
       roles,
-      scopes: typeof claims?.scp === 'string' ? claims.scp.split(/\s+/).filter(Boolean) : [],
+      scopes: scopeClaims(claims),
       isAdmin: roles.some(role => ['Admin', 'ADMIN', 'ROLE_Admin', 'ROLE_ADMIN'].includes(role))
     });
   }

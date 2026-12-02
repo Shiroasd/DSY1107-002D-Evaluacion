@@ -17,7 +17,7 @@
     </a>
 
     <!-- Navigation Links -->
-    <nav class="nav-links" *ngIf="authService.isAuthenticated$ | async">
+    <nav class="nav-links" *ngIf="authService.isAuthenticated$ | async" aria-label="Navegación principal">
       <a routerLink="/inventory" routerLinkActive="active" class="nav-link">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect width="7" height="7" x="3" y="3" rx="1"/>
@@ -34,6 +34,8 @@
         <span>Categorías</span>
       </a>
       <a routerLink="/analytics" routerLinkActive="active" class="nav-link">Analítica</a>
+      <a routerLink="/movements" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">Movimientos</a>
+      <a routerLink="/alerts" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">Alertas Kafka</a>
     </nav>
 
     <!-- User Section & Auth Controls -->
@@ -48,7 +50,7 @@
             <span class="user-name">{{ user.name }}</span>
             <div class="role-pill" [class.admin-pill]="user.isAdmin" [class.user-pill]="!user.isAdmin">
               <span class="dot"></span>
-              {{ user.isAdmin ? 'Administrador' : 'Vendedor / Lector' }}
+              {{ user.isAdmin ? 'Administrador' : 'Usuario' }}
             </div>
           </div>
         </div>

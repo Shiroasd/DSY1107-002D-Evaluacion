@@ -2,7 +2,6 @@ package com.retail.inventory.consumer;
 
 import com.retail.inventory.dto.InventarioAlertaEvent;
 import com.retail.inventory.service.AlertaInventarioService;
-import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -17,20 +16,18 @@ import static com.retail.inventory.config.InventarioKafkaConfig.TOPIC_ALERTAS;
 @RequiredArgsConstructor
 @Slf4j
 public class InventarioAlertaConsumer {
-    private final Validator validator;
+    public static final String LISTENER_ID = "inventario-alertas";
+    private final InventarioMovimientoValidator validator;
     private final AlertaInventarioService service;
+    private final InventarioKafkaPersistence persistence;
 
-    @KafkaListener(topics = TOPIC_ALERTAS, groupId = "${app.kafka.alertas-group-id}",
+    @KafkaListener(id = LISTENER_ID, topics = TOPIC_ALERTAS, groupId = "${app.kafka.alertas-group-id}",
+        containerFactory = "inventarioKafkaListenerContainerFactory",
         properties = "spring.json.value.default.type=com.retail.inventory.dto.InventarioAlertaEvent")
     public void consumir(ConsumerRecord<String, InventarioAlertaEvent> record) {
         InventarioAlertaEvent event = record.value();
-        if (event == null || !validator.validate(event).isEmpty()
-            || !event.productoId().toString().equals(record.key())
-            || event.stockActual() > event.umbral()) {
-            throw new IllegalArgumentException("Alerta de inventario invalida");
-        }
-
-        boolean registrado = service.registrar(event);
+        validator.validar(event, record.key());
+        boolean registrado = persistence.persist(record, event.eventId(), () -> service.registrar(event));
         log.info("Alerta Kafka procesada eventId={} productoId={} stock={} umbral={} registrada={}",
             event.eventId(), event.productoId(), event.stockActual(), event.umbral(), registrado);
     }

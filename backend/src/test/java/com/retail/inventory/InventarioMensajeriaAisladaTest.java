@@ -16,6 +16,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -37,6 +39,30 @@ import static org.mockito.Mockito.verify;
 @EmbeddedKafka(kraft = false)
 @DirtiesContext
 class InventarioMensajeriaAisladaTest {
+    @DynamicPropertySource
+    static void isolatedRabbit(DynamicPropertyRegistry registry) {
+        String port = required("CLOUDSTOCK_TEST_RABBIT_PORT");
+        String user = required("CLOUDSTOCK_TEST_RABBIT_USER");
+        String vhost = required("CLOUDSTOCK_TEST_RABBIT_VHOST");
+        String password = required("CLOUDSTOCK_TEST_RABBIT_PASSWORD");
+        if (!port.matches("[0-9]{5}") || Integer.parseInt(port) < 49152 || Integer.parseInt(port) > 65535
+                || !user.matches("cloudstock-test-[a-z0-9-]+") || !vhost.equals(user)) {
+            throw new IllegalStateException("RabbitMQ de prueba requiere puerto efimero y usuario/vhost exclusivos");
+        }
+        registry.add("spring.rabbitmq.addresses", () -> "127.0.0.1:" + port);
+        registry.add("spring.rabbitmq.username", () -> user);
+        registry.add("spring.rabbitmq.password", () -> password);
+        registry.add("spring.rabbitmq.virtual-host", () -> vhost);
+    }
+
+    private static String required(String name) {
+        String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException("Variable de aislamiento requerida: " + name);
+        }
+        return value;
+    }
+
     @Autowired ProductService products;
     @Autowired AlertaInventarioRepository alerts;
     @Autowired MovimientoInventarioRepository history;

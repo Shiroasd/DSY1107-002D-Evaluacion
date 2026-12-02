@@ -380,6 +380,9 @@
   color: #818cf8;
 }
 
+a.btn-action { color: #9dd9ff; }
+a.btn-action:focus-visible { outline: 2px solid #8de3ff; outline-offset: 2px; }
+
 .btn-action.edit:hover {
   background: rgba(99, 102, 241, 0.2);
   border-color: rgba(99, 102, 241, 0.4);

@@ -1,6 +1,7 @@
 package com.retail.inventory.service.impl;
 
 import com.retail.inventory.config.RabbitMQProperties;
+import com.retail.inventory.consumer.InventarioMovimientoValidator;
 import com.retail.inventory.dto.InventarioAlertaEvent;
 import com.retail.inventory.dto.InventarioMovimientoEvent;
 import jakarta.annotation.PostConstruct;
@@ -20,6 +21,7 @@ import static com.retail.inventory.config.InventarioKafkaConfig.TOPIC_ALERTAS;
 public class InventarioAlertaProducer {
     private final KafkaTemplate<String, InventarioAlertaEvent> kafkaTemplate;
     private final RabbitMQProperties properties;
+    private final InventarioMovimientoValidator validator;
 
     @PostConstruct
     void registrarConfiguracion() {
@@ -28,32 +30,33 @@ public class InventarioAlertaProducer {
 
     @TransactionalEventListener
     public void publicar(InventarioMovimientoEvent movement) {
-        int umbral = properties.getStockCriticoUmbral();
-        if (movement.stockNuevo() > umbral) {
-            log.debug("Alerta Kafka omitida eventId={} productoId={} stock={} umbral={}",
-                movement.eventId(), movement.productoId(), movement.stockNuevo(), umbral);
-            return;
-        }
-
-        var event = new InventarioAlertaEvent(movement.eventId(), movement.productoId(), movement.sku(),
-            movement.nombre(), movement.stockNuevo(), umbral, movement.fecha(), movement.usuario());
         try {
-            kafkaTemplate.send(TOPIC_ALERTAS, event.productoId().toString(), event).whenComplete((result, error) -> {
+            String key = movement == null ? null : java.util.Objects.toString(movement.productoId(), null);
+            validator.validar(movement, key);
+            int umbral = properties.getStockCriticoUmbral();
+            if (movement.stockNuevo() > umbral) {
+                return;
+            }
+            var event = new InventarioAlertaEvent(movement.eventId(), movement.productoId(), movement.sku(),
+                movement.nombre(), movement.stockNuevo(), umbral, movement.fecha(), movement.usuario());
+            validator.validar(event, key);
+            kafkaTemplate.send(TOPIC_ALERTAS, key, event).whenComplete((result, error) -> {
                 if (error != null) {
-                    registrarFallo(event, error);
+                    registrarFallo(movement, "asincrono", error);
                 } else {
                     var metadata = result.getRecordMetadata();
-                    log.info("Alerta Kafka publicada eventId={} productoId={} partition={} offset={}",
-                        event.eventId(), event.productoId(), metadata.partition(), metadata.offset());
+                    log.info("Alerta Kafka publicada topic={} eventId={} productoId={} partition={} offset={}",
+                        TOPIC_ALERTAS, event.eventId(), event.productoId(), metadata.partition(), metadata.offset());
                 }
             });
         } catch (RuntimeException error) {
-            registrarFallo(event, error);
+            registrarFallo(movement, "sincrono", error);
         }
     }
 
-    private void registrarFallo(InventarioAlertaEvent event, Throwable error) {
-        log.error("Fallo al publicar alerta Kafka eventId={} productoId={} error={}",
-            event.eventId(), event.productoId(), error.getClass().getSimpleName());
+    private void registrarFallo(InventarioMovimientoEvent event, String stage, Throwable error) {
+        log.error("Fallo Kafka post-commit topic={} eventId={} productoId={} etapa={} error={}",
+            TOPIC_ALERTAS, event == null ? null : event.eventId(), event == null ? null : event.productoId(),
+            stage, error.getClass().getSimpleName());
     }
 }

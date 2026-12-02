@@ -4,6 +4,7 @@ import com.retail.inventory.dto.admin.CreateBindingRequestDto;
 import com.retail.inventory.dto.admin.CreateExchangeRequestDto;
 import com.retail.inventory.dto.admin.CreateQueueRequestDto;
 import com.retail.inventory.service.RabbitAdminService;
+import com.retail.inventory.exception.BadRequestException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -56,7 +58,8 @@ public class RabbitAdminController {
      */
     @DeleteMapping("/queues/{queueName}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public ResponseEntity<Void> deleteQueue(@PathVariable String queueName) {
+    public ResponseEntity<Void> deleteQueue(@PathVariable String queueName, @RequestParam(required = false) String confirm) {
+        confirm(queueName, confirm);
         rabbitAdminService.deleteQueue(queueName);
         return ResponseEntity.noContent().build();
     }
@@ -65,7 +68,9 @@ public class RabbitAdminController {
      * Purga todos los mensajes contenidos en una cola.
      */
     @PostMapping("/queues/{queueName}/purge")
-    public ResponseEntity<Map<String, String>> purgeQueue(@PathVariable String queueName) {
+    public ResponseEntity<Map<String, String>> purgeQueue(@PathVariable String queueName,
+            @RequestParam(required = false) String confirm) {
+        confirm(queueName, confirm);
         rabbitAdminService.purgeQueue(queueName);
         return ResponseEntity.ok(Map.of("message", "Cola purgada exitosamente", "queue", queueName));
     }
@@ -85,7 +90,9 @@ public class RabbitAdminController {
      */
     @DeleteMapping("/exchanges/{exchangeName}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public ResponseEntity<Void> deleteExchange(@PathVariable String exchangeName) {
+    public ResponseEntity<Void> deleteExchange(@PathVariable String exchangeName,
+            @RequestParam(required = false) String confirm) {
+        confirm(exchangeName, confirm);
         rabbitAdminService.deleteExchange(exchangeName);
         return ResponseEntity.noContent().build();
     }
@@ -108,8 +115,16 @@ public class RabbitAdminController {
      */
     @DeleteMapping("/bindings")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public ResponseEntity<Void> deleteBinding(@Valid @RequestBody CreateBindingRequestDto requestDto) {
+    public ResponseEntity<Void> deleteBinding(@Valid @RequestBody CreateBindingRequestDto requestDto,
+            @RequestParam(required = false) String confirm) {
+        confirm(requestDto.getQueueName(), confirm);
         rabbitAdminService.deleteBinding(requestDto);
         return ResponseEntity.noContent().build();
+    }
+
+    private void confirm(String name, String confirmation) {
+        if (!name.equals(confirmation)) {
+            throw new BadRequestException("Confirme el nombre del recurso en el parametro confirm");
+        }
     }
 }

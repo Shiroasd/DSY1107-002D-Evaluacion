@@ -37,3 +37,38 @@ backend/data/
 
 # Archivos de errores locales
 backend/error-backend.txt
+
+# Local deployment credentials and data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.jwt
+*.mv.db
+*.trace.db
+backups/
+kafka-data/
+zookeeper-data/
+
+# Credenciales, diagnósticos y copias locales
+.aws/
+.ssh/
+.codex/
+.docker/config.json
+.npmrc
+.m2/settings.xml
+id_rsa
+id_ed25519
+*.pfx
+*.ppk
+*.aesgcm
+*.dpapi
+*.bak
+*.tmp
+*.dump
+*.sqlite
+*.sqlite3
+*.h2.db

@@ -1,8 +1,10 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { InventoryService } from '../../services/inventory.service';
 import { AuthService } from '../../services/auth.service';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Product, ProductRequest } from '../../models/product.model';
 import { Category } from '../../models/category.model';
 import { ProductModalComponent } from '../product-modal/product-modal.component';
@@ -10,13 +12,14 @@ import { ProductModalComponent } from '../product-modal/product-modal.component'
 @Component({
   selector: 'app-inventory',
   standalone: true,
-  imports: [CommonModule, FormsModule, ProductModalComponent],
+  imports: [CommonModule, FormsModule, ProductModalComponent, RouterLink],
   templateUrl: './inventory.component.html',
   styleUrls: ['./inventory.component.css']
 })
 export class InventoryComponent implements OnInit {
   private inventoryService = inject(InventoryService);
   public authService = inject(AuthService);
+  public permissions = toSignal(this.authService.inventoryPermissions$, { requireSync: true });
 
   public products: Product[] = [];
   public categories: Category[] = [];
@@ -106,12 +109,14 @@ export class InventoryComponent implements OnInit {
 
   // Modal Actions
   public openCreateModal(): void {
+    if (!this.permissions().create) return;
     this.selectedProduct = null;
     this.isSubmittingProduct = false;
     this.isModalOpen = true;
   }
 
   public openEditModal(product: Product): void {
+    if (!this.permissions().update) return;
     this.selectedProduct = product;
     this.isSubmittingProduct = false;
     this.isModalOpen = true;
@@ -124,6 +129,7 @@ export class InventoryComponent implements OnInit {
   }
 
   public onSaveProduct(request: ProductRequest): void {
+    if (!(this.selectedProduct ? this.permissions().update : this.permissions().create)) return;
     this.isSubmittingProduct = true;
     if (this.selectedProduct) {
       // Actualizar (PUT)
@@ -160,6 +166,7 @@ export class InventoryComponent implements OnInit {
 
   // Delete Action
   public confirmDelete(product: Product): void {
+    if (!this.permissions().delete) return;
     this.productToDelete = product;
     this.isDeletingProduct = false;
   }
@@ -170,7 +177,7 @@ export class InventoryComponent implements OnInit {
   }
 
   public executeDelete(): void {
-    if (!this.productToDelete || this.isDeletingProduct) return;
+    if (!this.permissions().delete || !this.productToDelete || this.isDeletingProduct) return;
 
     this.isDeletingProduct = true;
     this.inventoryService.deleteProduct(this.productToDelete.id).subscribe({

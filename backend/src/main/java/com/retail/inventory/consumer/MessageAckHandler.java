@@ -29,13 +29,14 @@ public class MessageAckHandler {
 
         if (recoverable && !redelivered) {
             log.warn("[{}] Error recuperable. Reintentando (NACK requeue=true). DeliveryTag: {}. Causa: {}",
-                    consumer, tag, ex.getMessage());
+                    consumer, tag, ex.getClass().getSimpleName());
             channel.basicNack(tag, false, true);
             return;
         }
 
         log.error("[{}] Mensaje NO entregado -> DLQ (NACK requeue=false). DeliveryTag: {}. Tipo de error: {}. Causa: {}",
-                consumer, tag, recoverable ? "recuperable (reintento agotado)" : "no recuperable", ex.getMessage(), ex);
+                consumer, tag, recoverable ? "recuperable (reintento agotado)" : "no recuperable",
+                ex.getClass().getSimpleName());
         channel.basicNack(tag, false, false);
     }
 }

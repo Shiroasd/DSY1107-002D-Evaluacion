@@ -35,16 +35,17 @@ public class AuditoriaConsumer {
 
         log.info("[{}] Mensaje recibido. DeliveryTag: {}", NAME, tag);
         try {
-            if (evento == null || evento.getSku() == null || evento.getSku().isBlank()) {
+            if (!StockModificadoEvent.esValido(evento)) {
                 throw new IllegalArgumentException("Payload de evento inválido o SKU nulo en mensaje de auditoría");
             }
             log.info("[{}] BITÁCORA -> productoId={}, sku={}, nombre={}, stock {} -> {}, tipo={}, fecha={}, usuario={}",
                     NAME, evento.getProductId(), evento.getSku(), evento.getNombre(), evento.getStockAnterior(),
                     evento.getStockActual(), evento.getTipoModificacion(), evento.getFechaMovimiento(),
                     evento.getUsuarioResponsable());
-            ackHandler.ack(channel, tag, NAME);
         } catch (Exception ex) {
             ackHandler.fail(channel, tag, redelivered, ex, NAME);
+            return;
         }
+        ackHandler.ack(channel, tag, NAME);
     }
 }

@@ -24,11 +24,6 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-
-import java.util.Arrays;
 import java.util.List;
 
 @Configuration
@@ -58,11 +53,14 @@ public class SecurityConfig {
     @Value("${spring.cloud.azure.active-directory.profile.tenant-id:73d72038-30bf-4ab9-85bc-a402de679470}")
     private String tenantId;
 
+    @Value("${spring.h2.console.enabled:false}")
+    private boolean h2ConsoleEnabled;
+
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfig corsConfig) throws Exception {
         http
-                // Habilitar CORS para integración con Angular SPA en AWS
-                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                // CORS para clientes web de otro origen
+                .cors(cors -> cors.configurationSource(corsConfig.configurationSource()))
 
                 // Deshabilitar CSRF dado que el Resource Server es Stateless con Bearer Tokens
                 .csrf(AbstractHttpConfigurer::disable)
@@ -76,7 +74,10 @@ public class SecurityConfig {
                 // Configuración de autorización de endpoints
                 .authorizeHttpRequests(auth -> auth
                         // Consola H2 para inspección de datos locales
-                        .requestMatchers("/h2-console/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/healthz").permitAll()
+                        .requestMatchers("/actuator", "/actuator/**").denyAll()
+                        .requestMatchers("/h2-console", "/h2-console/**")
+                        .access((authentication, context) -> new AuthorizationDecision(h2ConsoleEnabled))
                         // Peticiones Preflight de CORS siempre permitidas
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // Endpoints GET accesibles para cualquier usuario autenticado
@@ -127,9 +128,8 @@ public class SecurityConfig {
 
     @Bean
     public JwtDecoder jwtDecoder() {
-        // Endpoint JWKS unificado de Microsoft para resolución de llaves públicas de
-        // firma
-        String jwkSetUri = "https://login.microsoftonline.com/common/discovery/v2.0/keys";
+        // Claves públicas de firma del tenant de Microsoft Entra ID.
+        String jwkSetUri = "https://login.microsoftonline.com/" + tenantId + "/discovery/v2.0/keys";
         NimbusJwtDecoder jwtDecoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
 
         // 1. Validador de vigencia de tiempo (exp y nbf)
@@ -145,13 +145,15 @@ public class SecurityConfig {
                 }
             }
             return OAuth2TokenValidatorResult.failure(
-                    new OAuth2Error("invalid_token", "Emisor (iss) no reconocido: " + token.getIssuer(), null));
+                    new OAuth2Error("invalid_token", "Emisor no reconocido", null));
         };
 
+        OAuth2TokenValidator<Jwt> expirationRequired = new JwtClaimValidator<java.time.Instant>("exp",
+                java.util.Objects::nonNull);
         OAuth2TokenValidator<Jwt> audienceValidator = cloudStockAudience(clientId, appIdUri);
 
         jwtDecoder.setJwtValidator(
-                new DelegatingOAuth2TokenValidator<>(timestampValidator, issuerValidator, audienceValidator));
+                new DelegatingOAuth2TokenValidator<>(timestampValidator, expirationRequired, issuerValidator, audienceValidator));
         return jwtDecoder;
     }
 
@@ -162,49 +164,5 @@ public class SecurityConfig {
                                 clientId.equals(audience) || appIdUri.equals(audience)));
     }
 
-    /**
-     * Configuración de CORS requerida para permitir la comunicación entre el
-     * Frontend Angular
-     * en AWS (https://32.193.45.223/) y el Resource Server (Spring Boot).
-     */
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration configuration = new CorsConfiguration();
 
-        // Configura Access-Control-Allow-Origin para permitir exclusivamente las
-        // peticiones desde el frontend: https://32.193.45.223/
-        configuration.setAllowedOrigins(Arrays.asList(
-                "https://32.193.45.223",
-                "https://32.193.45.223/",
-                "http://32.193.45.223",
-                "http://32.193.45.223/",
-                "http://localhost:4200",
-                "http://localhost:4200/",
-                "http://127.0.0.1:4200",
-                "http://127.0.0.1:4200/"));
-
-        // En Access-Control-Allow-Methods, habilita los verbos HTTP necesarios (GET,
-        // POST, PUT, DELETE) y obligatoriamente OPTIONS para Preflight
-        configuration.setAllowedMethods(Arrays.asList(
-                "GET", "POST", "PUT", "DELETE", "OPTIONS"));
-
-        // En Access-Control-Allow-Headers, permite de forma explícita los encabezados
-        // Content-Type y Authorization
-        configuration.setAllowedHeaders(Arrays.asList(
-                "Authorization",
-                "Content-Type",
-                "Accept",
-                "Origin",
-                "X-Requested-With",
-                "Access-Control-Request-Method",
-                "Access-Control-Request-Headers"));
-
-        configuration.setExposedHeaders(Arrays.asList("Authorization", "Location"));
-        configuration.setAllowCredentials(true);
-        configuration.setMaxAge(3600L);
-
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
-        return source;
-    }
 }

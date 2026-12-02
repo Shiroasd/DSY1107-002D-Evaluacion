@@ -9,7 +9,6 @@ import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -32,13 +31,12 @@ public class DeadLetterQueueConsumer {
             @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
 
         try {
-            String payload = new String(message.getBody(), StandardCharsets.UTF_8);
             Map<String, Object> headers = message.getMessageProperties().getHeaders();
             Object xDeathHeader = headers.get("x-death");
 
             log.error("==================== INCIDENTE CAPTURADO EN DLQ ====================");
             log.error("DeliveryTag: {}", deliveryTag);
-            log.error("Payload del Mensaje: {}", payload);
+            log.error("Mensaje DLQ id={} bytes={}", message.getMessageProperties().getMessageId(), message.getBody().length);
             log.error("RoutingKey original: {}", message.getMessageProperties().getReceivedRoutingKey());
             log.error("Exchange origen: {}", message.getMessageProperties().getReceivedExchange());
 
@@ -63,7 +61,7 @@ public class DeadLetterQueueConsumer {
             log.info("Mensaje DLQ diagnosticado y confirmado (ACK) [deliveryTag={}]", deliveryTag);
 
         } catch (Exception ex) {
-            log.error("Error crítico procesando mensaje desde DLQ [deliveryTag={}]: {}", deliveryTag, ex.getMessage(), ex);
+            log.error("Error procesando DLQ deliveryTag={} error={}", deliveryTag, ex.getClass().getSimpleName());
             channel.basicNack(deliveryTag, false, false);
         }
     }

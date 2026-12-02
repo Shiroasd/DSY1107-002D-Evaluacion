@@ -23,11 +23,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.cors.allowed-origins=https://frontend.example")
 @AutoConfigureMockMvc
 class ProductSecurityTest {
 
@@ -141,24 +142,41 @@ class ProductSecurityTest {
     }
 
     @Test
-    @DisplayName("CORS Preflight OPTIONS /api/v1/products desde origen https://32.193.45.223 debe retornar 200 OK con cabeceras CORS")
+    @DisplayName("CORS Preflight OPTIONS /api/v1/products desde origen https://frontend.example debe retornar 200 OK con cabeceras CORS")
     void preflightCorsFromAwsFrontendShouldReturn200() throws Exception {
         mockMvc.perform(options("/api/v1/products")
-                        .header("Origin", "https://32.193.45.223")
+                        .header("Origin", "https://frontend.example")
                         .header("Access-Control-Request-Method", "POST")
                         .header("Access-Control-Request-Headers", "Authorization,Content-Type"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "https://32.193.45.223"))
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://frontend.example"))
                 .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString("POST")));
     }
 
     @Test
-    @DisplayName("Petición autenticada desde origen AWS https://32.193.45.223 debe incluir cabecera Access-Control-Allow-Origin")
+    @DisplayName("Petición autenticada desde origen configurado https://frontend.example debe incluir cabecera Access-Control-Allow-Origin")
     void actualRequestFromAwsFrontendShouldIncludeCorsHeader() throws Exception {
         mockMvc.perform(get("/api/v1/products")
-                        .header("Origin", "https://32.193.45.223")
+                        .header("Origin", "https://frontend.example")
                         .with(jwt().jwt(jwt -> jwt.claim("sub", "user-aws-frontend"))))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "https://32.193.45.223"));
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://frontend.example"));
+    }
+
+    @Test
+    void rejectsAnUnlistedOrigin() throws Exception {
+        mockMvc.perform(options("/api/v1/products")
+                        .header("Origin", "https://otro.example")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void probesDoNotExposeActuatorOrH2() throws Exception {
+        mockMvc.perform(get("/healthz"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"status\":\"UP\"}", true));
+        mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/h2-console/")).andExpect(status().isUnauthorized());
     }
 }

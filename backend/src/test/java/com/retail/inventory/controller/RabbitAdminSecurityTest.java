@@ -68,18 +68,18 @@ class RabbitAdminSecurityTest {
     @DisplayName("POST /api/v1/admin/rabbitmq/queues con rol Admin debe retornar 201 Created")
     void createQueueWithAdminRoleShouldReturn201() throws Exception {
         CreateQueueRequestDto dto = CreateQueueRequestDto.builder()
-                .name("stock-alert-custom")
+                .name("demo.stock-alert-custom")
                 .durable(true)
                 .build();
 
-        when(rabbitAdminService.createQueue(any(CreateQueueRequestDto.class))).thenReturn("stock-alert-custom");
+        when(rabbitAdminService.createQueue(any(CreateQueueRequestDto.class))).thenReturn("demo.stock-alert-custom");
 
         mockMvc.perform(post("/api/v1/admin/rabbitmq/queues")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_Admin")))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.queue").value("stock-alert-custom"))
+                .andExpect(jsonPath("$.queue").value("demo.stock-alert-custom"))
                 .andExpect(jsonPath("$.message").exists());
     }
 
@@ -99,16 +99,32 @@ class RabbitAdminSecurityTest {
     @Test
     @DisplayName("DELETE /api/v1/admin/rabbitmq/queues/{queueName} con rol Admin debe retornar 204 No Content")
     void deleteQueueWithAdminRoleShouldReturn204() throws Exception {
-        mockMvc.perform(delete("/api/v1/admin/rabbitmq/queues/temp-queue")
+        mockMvc.perform(delete("/api/v1/admin/rabbitmq/queues/demo.temp-queue").param("confirm", "demo.temp-queue")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_Admin"))))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void destructiveOperationsRequireExactConfirmation() throws Exception {
+        var admin = jwt().authorities(new SimpleGrantedAuthority("ROLE_Admin"));
+        mockMvc.perform(delete("/api/v1/admin/rabbitmq/queues/demo.queue").with(admin))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/admin/rabbitmq/queues/demo.queue/purge").with(admin)
+            .param("confirm", "demo.other")).andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/api/v1/admin/rabbitmq/exchanges/demo.exchange").with(admin))
+            .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/api/v1/admin/rabbitmq/bindings").with(admin)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"queueName\":\"demo.queue\",\"exchangeName\":\"demo.exchange\",\"routingKey\":\"demo.key\"}"))
+            .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(rabbitAdminService);
     }
 
     @Test
     @DisplayName("POST /api/v1/admin/rabbitmq/exchanges con rol Admin debe retornar 201 Created")
     void createExchangeWithAdminRoleShouldReturn201() throws Exception {
         CreateExchangeRequestDto dto = CreateExchangeRequestDto.builder()
-                .name("custom.topic.exchange")
+                .name("demo.custom.topic.exchange")
                 .type("topic")
                 .durable(true)
                 .build();
@@ -118,15 +134,15 @@ class RabbitAdminSecurityTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(dto)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.exchange").value("custom.topic.exchange"));
+                .andExpect(jsonPath("$.exchange").value("demo.custom.topic.exchange"));
     }
 
     @Test
     @DisplayName("POST /api/v1/admin/rabbitmq/bindings con rol Admin debe retornar 201 Created")
     void createBindingWithAdminRoleShouldReturn201() throws Exception {
         CreateBindingRequestDto dto = CreateBindingRequestDto.builder()
-                .queueName("stock-alert")
-                .exchangeName("inventory.topic.exchange")
+                .queueName("demo.stock-alert")
+                .exchangeName("demo.inventory.topic.exchange")
                 .routingKey("product.stock.low")
                 .build();
 

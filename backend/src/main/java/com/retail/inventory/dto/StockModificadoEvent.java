@@ -19,4 +19,11 @@ public class StockModificadoEvent implements Serializable {
     private String tipoModificacion;
     private String fechaMovimiento;
     private String usuarioResponsable;
+
+    public static boolean esValido(StockModificadoEvent event) {
+        return event != null && event.productId != null && event.productId > 0
+            && event.sku != null && !event.sku.isBlank()
+            && event.stockAnterior != null && event.stockAnterior >= 0
+            && event.stockActual != null && event.stockActual >= 0;
+    }
 }

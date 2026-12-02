@@ -4,7 +4,6 @@ import com.retail.inventory.config.RabbitMQProperties;
 import com.retail.inventory.messaging.event.InventoryEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -20,7 +19,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class InventoryEventPublisher {
 
-    private final RabbitTemplate rabbitTemplate;
+    private final ConfirmedRabbitPublisher publisher;
     private final RabbitMQProperties rabbitMQProperties;
 
     /**
@@ -52,14 +51,12 @@ public class InventoryEventPublisher {
      * Emisión genérica con captura defensiva de fallos de conectividad o broker.
      */
     public void publish(String exchange, String routingKey, InventoryEvent event) {
-        try {
-            log.debug("Publicando evento AMQP hacia exchange '{}' con routingKey '{}': {}", exchange, routingKey, event);
-            rabbitTemplate.convertAndSend(exchange, routingKey, event);
-            log.info("Evento AMQP emitido con éxito [eventId={}, type={}, routingKey={}]",
-                    event.getEventId(), event.getEventType(), routingKey);
-        } catch (Exception ex) {
-            log.error("Fallo no bloqueante al publicar evento en RabbitMQ [eventId={}, routingKey={}]: {}",
-                    event.getEventId(), routingKey, ex.getMessage(), ex);
+        if (event == null || event.getEventId() == null || event.getEventId().isBlank()
+                || event.getProductId() == null || event.getProductId() <= 0
+                || event.getStock() == null || event.getStock() < 0 || event.getTimestamp() == null) {
+            log.warn("Evento AMQP invalido exchange={} routingKey={}", exchange, routingKey);
+            return;
         }
+        publisher.send(exchange, routingKey, event, event.getEventId());
     }
 }

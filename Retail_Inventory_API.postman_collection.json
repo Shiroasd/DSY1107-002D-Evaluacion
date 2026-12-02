@@ -17,6 +17,21 @@
 	},
 	"variable": [
 		{
+			"key": "KAFKA_LOCAL_BASE_URL",
+			"value": "http://localhost:8080/api/v1",
+			"type": "string"
+		},
+		{
+			"key": "KAFKA_GROUP_ID",
+			"value": "inventario-historial-group",
+			"type": "string"
+		},
+		{
+			"key": "KAFKA_DEMO_TOPIC",
+			"value": "demo.ep5",
+			"type": "string"
+		},
+		{
 			"key": "BASE_URL",
 			"value": "https://32.193.45.223/api/v1",
 			"type": "string"
@@ -33,6 +48,118 @@
 		}
 	],
 	"item": [
+		{
+			"name": "Kafka Admin",
+			"description": "Usar un backend de prueba con Kafka habilitado. El JWT requiere rol Admin o ADMIN. Mutaciones solo para tópicos demo descartables.",
+			"item": [
+				{
+					"name": "Listar tópicos",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/topics"
+					}
+				},
+				{
+					"name": "Detalle de tópico de negocio",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/topics/inventario.movimientos"
+					}
+				},
+				{
+					"name": "Listar grupos",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/consumer-groups"
+					}
+				},
+				{
+					"name": "Detalle de grupo",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/consumer-groups/{{KAFKA_GROUP_ID}}"
+					}
+				},
+				{
+					"name": "Crear tópico demo",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"{{KAFKA_DEMO_TOPIC}}\",\n  \"partitions\": 3,\n  \"replicationFactor\": 3,\n  \"retentionMs\": 86400000\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/topics"
+					}
+				},
+				{
+					"name": "Cambiar configuración demo",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"retentionMs\": 3600000,\n  \"retentionBytes\": 1048576,\n  \"cleanupPolicy\": \"delete\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/topics/{{KAFKA_DEMO_TOPIC}}/config"
+					}
+				},
+				{
+					"name": "Aumentar particiones demo",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"partitions\": 4\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/topics/{{KAFKA_DEMO_TOPIC}}/partitions"
+					}
+				},
+				{
+					"name": "Eliminar tópico demo",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": "{{KAFKA_LOCAL_BASE_URL}}/admin/kafka/topics/{{KAFKA_DEMO_TOPIC}}?confirm={{KAFKA_DEMO_TOPIC}}"
+					}
+				}
+			]
+		},
 		{
 			"name": "1. Categorías",
 			"item": [
@@ -304,7 +431,8 @@
 			]
 		},
 		{
-			"name": "4. RabbitMQ Admin (Solo Admin)",
+			"name": "4. RabbitMQ Admin (Admin u OT.Admin)",
+			"description": "Ejecutar mutaciones solo en un entorno descartable. Crear primero los exchanges demo necesarios. DELETE y purga requieren confirmación exacta.",
 			"item": [
 				{
 					"name": "Crear Cola Dinámica (POST 201 Created)",
@@ -318,7 +446,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"name\": \"inventario.pedidos.queue\",\n  \"durable\": true,\n  \"exclusive\": false,\n  \"autoDelete\": false,\n  \"deadLetterExchange\": \"inventario.dlx.exchange\",\n  \"deadLetterRoutingKey\": \"inventario.pedidos.dlq.rk\"\n}"
+							"raw": "{\n  \"name\": \"demo.pedidos.queue\",\n  \"durable\": true,\n  \"exclusive\": false,\n  \"autoDelete\": false,\n  \"deadLetterExchange\": \"demo.pedidos.exchange\",\n  \"deadLetterRoutingKey\": \"demo.dead\"\n}"
 						},
 						"url": {
 							"raw": "{{BASE_URL}}/admin/rabbitmq/queues",
@@ -329,14 +457,15 @@
 					"response": []
 				},
 				{
-					"name": "Eliminar Cola Dinámica (DELETE 200 OK)",
+					"name": "Eliminar Cola Demo (DELETE 204)",
 					"request": {
 						"method": "DELETE",
 						"header": [],
 						"url": {
-							"raw": "{{BASE_URL}}/admin/rabbitmq/queues/inventario.pedidos.queue",
+							"raw": "{{BASE_URL}}/admin/rabbitmq/queues/demo.pedidos.queue?confirm=demo.pedidos.queue",
 							"host": ["{{BASE_URL}}"],
-							"path": ["admin", "rabbitmq", "queues", "inventario.pedidos.queue"]
+							"path": ["admin", "rabbitmq", "queues", "demo.pedidos.queue"],
+							"query": [{"key": "confirm", "value": "demo.pedidos.queue"}]
 						}
 					},
 					"response": []
@@ -353,7 +482,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"name\": \"inventario.pedidos.exchange\",\n  \"type\": \"TOPIC\",\n  \"durable\": true,\n  \"autoDelete\": false\n}"
+							"raw": "{\n  \"name\": \"demo.pedidos.exchange\",\n  \"type\": \"TOPIC\",\n  \"durable\": true,\n  \"autoDelete\": false\n}"
 						},
 						"url": {
 							"raw": "{{BASE_URL}}/admin/rabbitmq/exchanges",
@@ -364,14 +493,15 @@
 					"response": []
 				},
 				{
-					"name": "Eliminar Exchange Dinámico (DELETE 200 OK)",
+					"name": "Eliminar Exchange Demo (DELETE 204)",
 					"request": {
 						"method": "DELETE",
 						"header": [],
 						"url": {
-							"raw": "{{BASE_URL}}/admin/rabbitmq/exchanges/inventario.pedidos.exchange",
+							"raw": "{{BASE_URL}}/admin/rabbitmq/exchanges/demo.pedidos.exchange?confirm=demo.pedidos.exchange",
 							"host": ["{{BASE_URL}}"],
-							"path": ["admin", "rabbitmq", "exchanges", "inventario.pedidos.exchange"]
+							"path": ["admin", "rabbitmq", "exchanges", "demo.pedidos.exchange"],
+							"query": [{"key": "confirm", "value": "demo.pedidos.exchange"}]
 						}
 					},
 					"response": []
@@ -388,7 +518,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"destination\": \"inventario.pedidos.queue\",\n  \"destinationType\": \"QUEUE\",\n  \"exchange\": \"inventario.pedidos.exchange\",\n  \"routingKey\": \"pedidos.#\"\n}"
+							"raw": "{\n  \"queueName\": \"demo.pedidos.queue\",\n  \"exchangeName\": \"demo.pedidos.exchange\",\n  \"routingKey\": \"pedidos.#\"\n}"
 						},
 						"url": {
 							"raw": "{{BASE_URL}}/admin/rabbitmq/bindings",
@@ -397,6 +527,25 @@
 						}
 					},
 					"response": []
+				},
+				{
+					"name": "Purgar Cola Demo (POST 200)",
+					"request": {
+						"method": "POST",
+						"url": "{{BASE_URL}}/admin/rabbitmq/queues/demo.pedidos.queue/purge?confirm=demo.pedidos.queue"
+					}
+				},
+				{
+					"name": "Eliminar Binding Demo (DELETE 204)",
+					"request": {
+						"method": "DELETE",
+						"header": [{"key": "Content-Type", "value": "application/json"}],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"queueName\": \"demo.pedidos.queue\",\n  \"exchangeName\": \"demo.pedidos.exchange\",\n  \"routingKey\": \"pedidos.#\"\n}"
+						},
+						"url": "{{BASE_URL}}/admin/rabbitmq/bindings?confirm=demo.pedidos.queue"
+					}
 				}
 			]
 		}

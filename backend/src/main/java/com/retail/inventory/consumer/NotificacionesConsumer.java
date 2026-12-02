@@ -38,7 +38,7 @@ public class NotificacionesConsumer {
 
         log.info("[{}] Mensaje recibido. DeliveryTag: {}", NAME, tag);
         try {
-            if (evento == null) {
+            if (!StockModificadoEvent.esValido(evento)) {
                 throw new IllegalArgumentException("Payload de evento nulo en mensaje de notificaciones");
             }
             Integer stockActual = evento.getStockActual();
@@ -50,9 +50,10 @@ public class NotificacionesConsumer {
             } else {
                 log.info("[{}] Stock en nivel seguro ({}). No se requiere alerta.", NAME, stockActual);
             }
-            ackHandler.ack(channel, tag, NAME);
         } catch (Exception ex) {
             ackHandler.fail(channel, tag, redelivered, ex, NAME);
+            return;
         }
+        ackHandler.ack(channel, tag, NAME);
     }
 }

@@ -57,7 +57,16 @@
 
 .nav-links {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.nav-link:focus-visible { outline: 2px solid #8de3ff; outline-offset: 2px; }
+
+@media (max-width: 960px) {
+  .navbar-wrapper { flex-wrap: wrap; gap: .75rem; }
+  .nav-links { order: 3; width: 100%; }
+  .nav-link { padding: .5rem .65rem; }
 }
 
 .nav-link {

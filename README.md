@@ -1,4 +1,21 @@
-# Sistema de Gestión de Inventario para Locales Comerciales (Cloud Native)
+# CloudStock Pro
+
+Sistema de gestión de inventario para locales comerciales con historial, analítica, alertas críticas y administración de mensajería. Angular 17 y MSAL consumen una API Spring Boot protegida por JWT de Microsoft Entra ID. Kafka y RabbitMQ distribuyen eventos. H2 sirve al desarrollo local y PostgreSQL es el destino de despliegue.
+
+## Empezar en un computador nuevo
+
+1. Clona el repositorio y sigue el flujo de [continuación del equipo](GUIA_CONTINUACION_EQUIPO.md). La integración es en `develop` y `main` permanece protegida.
+2. Instala Git, Docker Desktop con Compose v2, JDK 21 (release Java 17) y Node 20.19.5. Copia [la plantilla](.env.example) a un archivo privado e ignorado. Configura puertos, credenciales locales e identificadores Entra acordados.
+3. Arranca RabbitMQ, ZooKeeper y Kafka con [la guía local](GUIA_CONFIGURACION_LOCAL.md). Inicia Spring con Maven Wrapper y Angular con `npm ci` y `npm start`.
+4. Valida con Maven, `npm test`, TypeScript y build Angular según el alcance. Revisa [AGENTS.md](AGENTS.md) si usas Codex y [los prompts de equipo](PROMPTS_CODEX_EQUIPO.md).
+
+## Estado de entrega
+
+Fases 0–7 completadas. **Fase 8 parcial**. Fases 9–10 sin iniciar. Evidencia histórica local: 63 pruebas Maven, 6 frontend, 13 REST manuales y persistencia DLQ aislada. En AWS se preservaron las dos EC2 t3.small, ambas EIP, EBS, grupos de seguridad y CLOUD. El Spring anterior quedó operativo en loopback con H2 en memoria. EBS sigue en 8 GiB. Su ampliación a 40 GiB espera presupuesto y tiempo del Learner Lab. La ampliación EC2 está bloqueada por IAM. RDS, mensajería cloud completa, versiones actualizadas, HTTPS, CORS y Entra cloud siguen pendientes.
+
+- [Estado y limitaciones](ESTADO_ACTUAL_PROYECTO.md) · [Tareas pendientes](TAREAS_PENDIENTES.md)
+- [Git y GitHub](GUIA_GIT_COLABORATIVO.md) · [Inventario de publicación](INVENTARIO_PUBLICACION.md)
+- [Evidencias Fase 8](EVIDENCIAS_FASE8.md) · [Guía AWS](DESPLIEGUE_AWS.md)
 ### Arquitectura SPA + Resource Server protegida por Microsoft Entra ID (Azure AD) y Mensajería Asíncrona con RabbitMQ
 **Asignatura**: Desarrollo Cloud Native I (DSY1107) • **Evaluación Parcial N° 1**
 
@@ -594,7 +611,7 @@ La siguiente tabla resume las operaciones permitidas según el rol asignado en M
 
 ### Base URL:
 * **Entorno Local**: `http://localhost:8080/api/v1`
-* **Entorno Cloud (AWS)**: `https://32.193.45.223/api/v1`
+* **Entorno cloud futuro**. La URL del API se definirá al configurar el ingreso HTTPS.
 
 ### Endpoints de Productos (`/api/v1/products`)
 * **`GET /products`**: Retorna el listado de productos. Admite query params `?categoryId={id}` y `?search={texto}`.
@@ -825,10 +842,13 @@ curl -i -X PUT http://localhost:8080/api/v1/products/1 \
 
 Para habilitar `inventario.movimientos` e `inventario.alertas`, inicia el Compose independiente de Kafka y configura
 `INVENTARIO_KAFKA_ENABLED=true` en el entorno del backend. Kafka UI está en
-`http://localhost:8085`. Los endpoints JWT son `GET /api/v1/movimientos`
+`http://localhost:8085`. El entorno EP6 usa tres brokers, tres ZooKeeper y dos tópicos de tres particiones con RF 3 y `min.insync.replicas=2`.
+Consulta la [arquitectura y validación EP6](ARQUITECTURA_KAFKA_EP6.md) y el [procedimiento de migración y reversión](MIGRACION_KAFKA_RF3.md).
+Los endpoints JWT son `GET /api/v1/movimientos`
 y `GET /api/v1/products/{id}/movimientos` para el historial y `GET /api/v1/alertas`
-para las alertas de stock crítico. La administración en `/api/v1/admin/kafka/topics`
-requiere un rol explícito `Admin` o `ADMIN` en el JWT de Microsoft Entra ID.
+para las alertas de stock crítico. La administración en `/api/v1/admin/kafka`
+requiere un rol explícito `Admin` o `ADMIN` en el JWT de Microsoft Entra ID. Permite consultar
+tópicos, grupos, asignaciones y lag. Los cambios de configuración y particiones se limitan a `demo.*`.
 
 El grupo `inventario-analitica-group` consume `inventario.movimientos` de forma independiente del historial. Actualiza métricas persistentes por evento y evita duplicados por UUID. La vista **Analítica** en Angular consulta el resumen y los productos con mayor actividad cada 15 segundos y permite actualizar manualmente.
 
@@ -837,3 +857,25 @@ Las rutas autenticadas de solo lectura son `GET /api/v1/analytics/inventory/summ
 Consulta la [guía de implementación y demostración](IMPLEMENTACION_HISTORIAL_KAFKA.md)
 para levantar RabbitMQ y Kafka, conservar el historial entre reinicios y probarlo
 con Postman.
+
+Desde Angular, **Movimientos**, **Alertas Kafka** y **Analítica** muestran las proyecciones persistidas. El historial también se puede abrir desde cada producto. Consulta los [contratos y pruebas del frontend](FRONTEND_STREAMING.md) y la [guía de demostración EP6](GUIA_DEMO_EP6.md).
+
+
+## Preparación para producción
+
+Consulta [Configuración de producción y AWS](CONFIGURACION_PRODUCCION.md) para los perfiles, Docker, PostgreSQL, seguridad y arquitectura propuesta. El Compose de despliegue tiene su propio proyecto, redes y volúmenes.
+
+
+### Fase 6.1
+
+Consulta [la auditoría de vulnerabilidades](AUDITORIA_VULNERABILIDADES.md) y [la evidencia de Fase 6.1](EVIDENCIAS_FASE6_1.md). Las etiquetas `phase6.1` son candidatas locales. La publicación sigue sujeta al control de seguridad.
+
+
+### Validación local Fase 7
+
+Consulta [Evidencias de Fase 7](EVIDENCIAS_FASE7.md) y la [guía de demostración EP6](GUIA_DEMO_EP6.md). El escenario de escritura usa PostgreSQL temporal y mensajería aislada. La topología principal se inspecciona en modo de solo lectura.
+
+
+### Continuación Fase 8 en AWS
+
+El estado AWS y los resultados de regresión están en [EVIDENCIAS_FASE8.md](EVIDENCIAS_FASE8.md). La recuperación del Spring existente, la ampliación EC2 y el despliegue integral siguen condicionados a autorizaciones, capacidad y presupuesto. El procedimiento de recuperación se conserva en [DIAGNOSTICO_BLOQUEOS_FASE8.md](DIAGNOSTICO_BLOQUEOS_FASE8.md).

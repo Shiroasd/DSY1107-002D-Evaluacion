@@ -1,4 +1,5 @@
 export const environment = {
+  inventoryRefreshMs: 5000,
   production: false,
   msalConfig: {
     auth: {

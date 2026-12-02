@@ -7,7 +7,7 @@ El historial registra el stock anterior, el nuevo y su diferencia para cada alta
 1. `ProductServiceImpl` registra el alta o cambio en la transacción JPA. `ProductRepository.findForStockUpdate` bloquea la fila durante la actualización para leer el stock anterior de forma consistente bajo escrituras concurrentes.
 2. `InventarioMovimientoEvent` incluye UUID, producto, SKU, nombre, stocks, diferencia, tipo, fecha UTC y el identificador opaco `sub` del JWT cuando existe. Un alta genera `CREACION` desde cero, incluso si el stock inicial es cero. Los cambios generan `ENTRADA` o `SALIDA` según el signo. El contrato admite `AJUSTE`.
 3. `InventarioMovimientoProducer` publica el JSON después del commit con el ID de producto como clave. Spring Boot configura `KafkaTemplate`, `ProducerFactory` y `ConsumerFactory` con las dependencias y propiedades de `pom.xml` y `application.yml`.
-4. `InventarioKafkaConfig` crea `inventario.movimientos` con tres particiones, dos réplicas por defecto, retención de 604800000 ms (7 días) y política `delete`. Los mensajes con la misma clave se escriben en la misma partición para una configuración de particiones dada.
+4. `InventarioKafkaConfig` declara `inventario.movimientos` con tres particiones, RF 3, `min.insync.replicas=2`, retención de 604800000 ms (7 días) y política `delete`. Los mensajes con la misma clave se escriben en la misma partición para una configuración de particiones dada.
 5. `InventarioMovimientoConsumer` usa `@KafkaListener`, el grupo `inventario-historial-group` y confirmación de offsets por registro. Acepta el DTO fijo y omite las cabeceras de tipo del productor. Valida campos, clave, diferencia y tipo antes de invocar el servicio.
 6. `MovimientoInventarioService` y `MovimientoInventarioRepository` guardan `MovimientoInventario` en la base actual. El UUID es la clave primaria y garantiza unicidad. Si una entrega concurrente pierde la carrera de inserción, el reintento puede reconocer el UUID ya guardado. El historial conserva una copia de los datos del producto aunque se elimine el original.
 7. `MovimientoInventarioController` expone las consultas paginadas. Requiere autenticación con las reglas existentes de lectura. Los permisos actuales para crear y modificar productos siguen aplicando.
@@ -18,7 +18,7 @@ El flujo RabbitMQ publica `StockModificadoEvent` después de confirmar un cambio
 
 `InventarioAlertaConsumer` usa el grupo `inventario-alertas-group`. Valida el DTO, la clave del registro y la condición de stock crítico. Guarda las alertas en `alertas_inventario`, cuya clave primaria es el UUID del evento. La lectura autenticada `GET /api/v1/alertas?page=0&size=20` ordena por fecha descendente.
 
-Ambos tópicos se declaran con tres particiones, dos réplicas por defecto, siete días de retención y política `delete`. Los listeners usan `ErrorHandlingDeserializer` con un tipo fijo por suscripción. El historial recibe el tipo predeterminado de `application.yml`. El listener de alertas lo sustituye por `InventarioAlertaEvent`. Se ignoran los encabezados de tipos.
+Ambos tópicos se declaran con tres particiones, RF 3, `min.insync.replicas=2`, siete días de retención y política `delete`. Los listeners usan `ErrorHandlingDeserializer` con un tipo fijo por suscripción. El historial recibe el tipo predeterminado de `application.yml`. El listener de alertas lo sustituye por `InventarioAlertaEvent`. Se ignoran los encabezados de tipos.
 
 ### Diagnóstico de alertas al pasar de 17 a 5
 
@@ -45,7 +45,7 @@ docker exec rabbit1 rabbitmqctl list_bindings source_name destination_name routi
 
 Desde la raíz, con Docker Desktop y JDK 17 o 21. Selecciona el JDK con `JAVA_HOME` si la terminal usa otra versión. El Maven Wrapper descarga Maven 3.9.8 en su primera ejecución.
 
-Con un clúster RabbitMQ existente, conserva sus contenedores y usa el usuario y la contraseña vigentes. Si están detenidos, usa `docker start rabbit1 rabbit2`. Para crear un clúster nuevo, carga `RABBITMQ_USER` y `RABBITMQ_PASS` mediante `Get-Credential` antes de ejecutar `docker compose -f docker/docker-compose.yml up -d`. Esas variables inicializan el usuario de un broker nuevo. Cambiarlas no actualiza la contraseña de un usuario que ya existe en el volumen.
+Con un clúster RabbitMQ existente, conserva sus contenedores y usa el usuario y la contraseña vigentes. Si están detenidos, usa `docker start rabbit1 rabbit2`. Para crear un clúster nuevo, carga `RABBITMQ_USER` y `RABBITMQ_PASS` mediante `Get-Credential` y define una `RABBITMQ_ERLANG_COOKIE` privada compartida por ambos nodos antes de ejecutar `docker compose -f docker/docker-compose.yml up -d`. Esas variables inicializan el usuario de un broker nuevo. Cambiarlas no actualiza la contraseña de un usuario que ya existe en el volumen.
 
 ```powershell
 docker compose -f docker/docker-compose.kafka.yml up -d --wait
@@ -68,18 +68,19 @@ Este bloque es para el archivo H2 existente. Usa `SPRING_SQL_INIT_MODE=always` s
 | Variable | Predeterminado | Uso |
 |---|---|---|
 | `INVENTARIO_KAFKA_ENABLED` | `false` | Habilita productores, consumidores, declaración de ambos tópicos y administración Kafka |
-| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092,localhost:9093` | Brokers desde Spring Boot |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092,localhost:9093,localhost:9094` | Brokers desde Spring Boot local |
+| `KAFKA_TOPIC_MIN_ISR` | `2` | Réplicas sincronizadas requeridas para escribir con `acks=all` |
 | `KAFKA_HISTORIAL_GROUP` | `inventario-historial-group` | Grupo del consumidor |
 | `KAFKA_ANALITICA_GROUP` | `inventario-analitica-group` | Grupo dedicado a la analítica. Debe diferir del de historial |
 | `KAFKA_ALERTAS_GROUP` | `inventario-alertas-group` | Grupo del consumidor de alertas |
-| `KAFKA_TOPIC_REPLICATION_FACTOR` | `2` | Réplicas al crear ambos tópicos. Usa 1 para un broker de pruebas |
+| `KAFKA_TOPIC_REPLICATION_FACTOR` | `3` | Réplicas al crear ambos tópicos. Usa 1 para un broker de pruebas con min ISR 1 |
 | `RABBITMQ_STOCK_CRITICO_UMBRAL` | `3` | Umbral compartido para stock crítico |
 | `KAFKA_ALLOW_TOPIC_DELETION` | `false` | Habilita eliminación administrativa de tópicos de demostración |
-| `KAFKA_PORT_1`, `KAFKA_PORT_2` | `9092`, `9093` | Puertos externos del Compose. Actualiza también los bootstrap servers si cambias los puertos |
+| `KAFKA_PORT_1`, `KAFKA_PORT_2`, `KAFKA_PORT_3` | `9092`, `9093`, `9094` | Puertos externos del Compose. Actualiza también los bootstrap servers si cambias los puertos |
 | `KAFKA_ADVERTISED_HOST` | `localhost` | Host externo anunciado por los brokers |
 | `KAFKA_UI_PORT` | `8085` | Puerto local de Kafka UI |
 
-`docker/docker-compose.kafka.yml` usa Confluent Platform 7.6.11 en modo ZooKeeper, dos brokers y Kafka UI v0.7.2. Los brokers y ZooKeeper tienen volúmenes y comprobaciones de salud. Kafka UI usa `kafka1:29092,kafka2:29092` en la red privada del Compose. Los puertos del host están vinculados a loopback para la demostración local. [Referencia de configuración Docker de Confluent](https://docs.confluent.io/platform/7.6/installation/docker/config-reference.html)
+`docker/docker-compose.kafka.yml` usa Confluent Platform 7.6.11 con tres brokers, tres ZooKeeper y Kafka UI v0.7.2. Los brokers y ZooKeeper tienen volúmenes y comprobaciones de salud. Kafka UI usa `kafka1:29092,kafka2:29092,kafka3:29092` en la red privada del Compose. Los puertos del host están vinculados a loopback. Los perfiles de pruebas usan RF 1 y min ISR 1 cuando hay un único broker embebido. El perfil AWS requiere definir sus propios brokers si se habilita Kafka. [Configuración de Confluent](https://docs.confluent.io/platform/7.6/installation/docker/config-reference.html)
 
 ## Demostración con Postman y Kafka UI
 
@@ -112,16 +113,66 @@ $topics = 'http://localhost:8080/api/v1/admin/kafka/topics'
 Invoke-RestMethod $topics -Authentication Bearer -Token $token
 Invoke-RestMethod "$topics/inventario.alertas" -Authentication Bearer -Token $token
 Invoke-RestMethod $topics -Method Post -Authentication Bearer -Token $token -ContentType 'application/json' `
-  -Body '{"name":"demo.ep5","partitions":3,"replicationFactor":2,"retentionMs":86400000}'
+  -Body '{"name":"demo.ep5","partitions":3,"replicationFactor":3,"retentionMs":86400000}'
 Invoke-RestMethod "$topics/demo.ep5" -Authentication Bearer -Token $token
 Invoke-RestMethod "$topics/demo.ep5?confirm=demo.ep5" -Method Delete -Authentication Bearer -Token $token
 ```
 
-Usa PowerShell 7 y carga `$token` como `SecureString` desde un JWT válido. También puedes usar las mismas rutas en Postman. El detalle devuelve líder, réplicas, réplicas sincronizadas, retención y política de limpieza. La creación devuelve 201 y admite nombres `demo.*`, entre 1 y 12 particiones, entre 1 y 2 réplicas y retención positiva. La eliminación devuelve 204 y exige habilitar el flag antes de arrancar, usar un nombre `demo.*` y confirmarlo en el parámetro `confirm`. Reserva ese prefijo para datos descartables. Los tópicos de negocio e internos están protegidos.
+Usa PowerShell 7 y carga `$token` como `SecureString` desde un JWT válido. La colección Postman incluye las mismas rutas. El prefijo común es `/api/v1/admin/kafka`.
 
-La API devuelve 400 ante parámetros inválidos, 404 cuando el tópico no existe, 409 si el tópico ya existe o Kafka tiene la eliminación deshabilitada, y 503 si Kafka no confirma la operación. Tras un timeout de escritura, consulta el estado antes de repetir la petición.
+| Método y ruta relativa | Solicitud y respuesta |
+|---|---|
+| `GET /topics` | 200 con los nombres ordenados. |
+| `GET /topics/{name}` | 200 con líder, réplicas e ISR por partición. Incluye `partitionCount`, `replicationFactor` y listas de particiones sin líder, subreplicadas y por debajo de `min.insync.replicas`. Si el RF es mixto, `replicationFactor` es `null`, `mixedReplicationFactors` es `true` y cada partición conserva su RF. |
+| `POST /topics` | 201 con `{"name":"demo.ep5"}`. Admite 1–12 particiones, retención inicial positiva y RF de 1 hasta la cantidad de brokers disponibles. RF 3 requiere tres brokers. |
+| `PATCH /topics/{name}/config` | 204. Ejemplo `{"retentionMs":3600000,"retentionBytes":1048576,"cleanupPolicy":"delete"}`. Incluye al menos un campo. Para ambas retenciones, `-1` desactiva ese límite. La política admite `delete`, `compact` o ambas separadas por coma. |
+| `PATCH /topics/{name}/partitions` | 204. Ejemplo `{"partitions":4}`. El valor representa el total nuevo y debe superar el actual, con máximo 12. |
+| `DELETE /topics/{name}?confirm={name}` | 204. Requiere `KAFKA_ALLOW_TOPIC_DELETION=true` y coincidencia exacta del nombre. |
+| `GET /consumer-groups` | 200. Ejemplo `[{"groupId":"demo-grupo","state":"STABLE"}]`. |
+| `GET /consumer-groups/{groupId}` | 200 con estado, miembros, identificadores `consumerId` y `clientId`, asignaciones y offsets por partición. Un grupo existente sin miembros puede aparecer como `EMPTY`. Un grupo inexistente devuelve 404. |
+
+Las cuatro configuraciones mostradas en el detalle tienen `value`, `source` y `explicit` dentro de `configurations`, usando la clave Kafka. Por ejemplo, `{"retention.ms":{"value":"604800000","source":"DYNAMIC_TOPIC_CONFIG","explicit":true}}`. La respuesta conserva los campos anteriores `retentionMs` y `cleanupPolicy`.
+
+Las mutaciones se limitan a `demo.*`. `inventario.movimientos`, `inventario.alertas` y `__consumer_offsets` están protegidos. Cambiar retención o política de limpieza puede descartar datos del tópico demo y aumentar particiones puede cambiar la asignación de claves para publicaciones futuras.
+
+La API devuelve 400 ante parámetros inválidos o RF superior a los brokers, 401 sin JWT, 403 sin rol explícito o ante mutación de tópico protegido, 404 para recurso ausente, 409 para conflictos como un tópico duplicado o un total de particiones que no aumenta, 503 ante indisponibilidad y 504 ante timeout. Tras un timeout de escritura, consulta el estado antes de repetir la petición.
+
+### Interpretar offsets y retención
+
+El detalle del grupo cubre la unión de particiones asignadas a miembros y particiones con commits. Un grupo inactivo no aporta asignaciones, por lo que el alcance se limita a sus commits. La API no deduce suscripciones ni cambia los offsets. La respuesta es una observación de varias consultas a Kafka y puede cambiar durante un rebalanceo o mientras avanza el log.
+
+```json
+{
+  "groupId": "demo-grupo",
+  "state": "EMPTY",
+  "members": [],
+  "offsets": [
+    {"topic":"demo.ep5","partition":0,"committedOffset":4,"logStartOffset":4,"logEndOffset":6,"emptyLog":false,"lag":2,"status":"CALCULABLE"}
+  ],
+  "totalLag": 2,
+  "knownLag": 2,
+  "lagStatus": "COMPLETE"
+}
+```
+
+El lag calculable es `logEndOffset - committedOffset`. Un cero exige un commit válido igual al final. `emptyLog=true` significa que inicio y fin coinciden. Los estados `NO_COMMITTED_OFFSET`, `BEFORE_LOG_START`, `AFTER_LOG_END` y `LOG_RANGE_UNAVAILABLE` dejan `lag=null`. Si se pueden calcular algunas particiones, `lagStatus=PARTIAL`, `knownLag` muestra su suma y `totalLag=null`. Si no se puede calcular ninguna, aparece `INDETERMINATE` con ambas sumas en `null`.
+
+La retención del tópico elimina segmentos de datos. La del broker (`offsets.retention.minutes`) controla los commits de grupos según su actividad y reglas Kafka. Los siete días configurados en los tópicos de negocio y los siete días observados para offsets locales son políticas independientes. El offset final puede conservar un valor mayor que cero tras quedar vacío el log.
+
+### Reasignación futura con Kafka CLI
+
+Este procedimiento corresponde a la ampliación del clúster. Antes de ejecutarlo, registra IDs, asignaciones, ISR y offsets existentes, confirma los tres brokers y prepara un respaldo restaurable. Desde la red Kafka se utiliza `kafka1:29092`. Revisa una asignación JSON aprobada que conserve tópico y partición y enumere las tres réplicas de cada partición. Para aumentar el RF, esa lista debe contener los tres brokers. Guarda la asignación original para reversión.
+
+```text
+kafka-reassign-partitions --bootstrap-server kafka1:29092 --reassignment-json-file asignacion-revisada.json --execute
+kafka-reassign-partitions --bootstrap-server kafka1:29092 --reassignment-json-file asignacion-revisada.json --verify
+```
+
+Después, compara IDs, RF, ISR y offsets con la línea base. La API administrativa de CloudStock carece de una ruta de reasignación y mantiene protegidos los tópicos de negocio. La reasignación no se ejecutó en esta fase. [Operaciones de Kafka](https://kafka.apache.org/36/operations/basic-kafka-operations/)
 
 ## Analítica de inventario
+
+La SPA incluye `/movements`, `/alerts` y `/analytics`. El flujo visual, el alcance de los filtros y el polling se describen en [Frontend y streaming](FRONTEND_STREAMING.md). Usa la [guía EP6](GUIA_DEMO_EP6.md) para una demostración controlada.
 
 `InventarioAnaliticaConsumer` escucha `inventario.movimientos` con `inventario-analitica-group`. El historial consume el mismo tópico en `inventario-historial-group` y conserva cada movimiento. La analítica usa el mismo DTO y validador, pero actualiza un resumen global y un registro por producto en `metricas_inventario`. Las consultas leen esas filas acumuladas. Los eventos y los movimientos históricos quedan fuera de las consultas de métricas.
 
@@ -148,15 +199,15 @@ El modo H2 en memoria pierde sus métricas al salir. Para demostrarlas tras un r
 ## Errores y límites
 
 - Los productores usan `acks=all`, idempotencia del cliente Kafka y tiempos de bloqueo y entrega acotados. Registran el UUID y el producto en caso de error. Si el proceso cae o Kafka queda indisponible después del commit, se puede perder el evento. Cada publicación es independiente. No hay outbox transaccional ni garantía de entrega exactamente una vez.
-- El consumidor reintenta fallos recuperables hasta dos veces con un segundo de backoff. Los registros inválidos o con JSON ilegible se omiten sin reintento. Si se agotan los reintentos se registra tópico, partición, offset y tipo de error, se avanza el offset y continúa el consumo. Para recuperar un registro omitido se requiere releer desde su offset antes de que venza la retención. [Manejo de errores de Spring Kafka](https://docs.spring.io/spring-kafka/reference/kafka/annotation-error-handling.html)
+- Historial, alertas y analítica comparten la política descrita en [Resiliencia de mensajería](RESILIENCIA_MENSAJERIA.md). Los eventos inválidos se descartan con diagnóstico. Los fallos persistentes detienen el listener afectado y conservan el offset del registro pendiente.
 - El orden por clave es el orden de publicación en Kafka. Los callbacks posteriores al commit de escrituras concurrentes pueden ejecutarse en otro orden. La API ordena por la fecha del evento.
 - La retención Kafka se aplica al tópico. El historial en la base de datos se conserva según el ciclo de vida de esa base.
 - `InventarioKafkaIntegrationTest` usa Kafka embebido, MockMvc, JWT de prueba y H2 aislado. Cubre 17 → 5 → 3, rollback, ambos DTO, persistencia, consulta, duplicados, JSON inválido, reintentos y API administrativa. Comprueba con un mock que RabbitMQ recibe los cambios confirmados. `InventarioAlertaProducerTest` verifica el umbral por defecto y un valor externo de 5.
-- `InventarioMensajeriaAisladaTest` usa un RabbitMQ dedicado, Kafka embebido y H2 en memoria para probar el mismo cambio contra ambos flujos. Para ejecutarla, apunta las variables `SPRING_RABBITMQ_*` a un broker descartable, activa `CLOUDSTOCK_ISOLATED_RABBIT_TEST=true` en esa terminal y ejecuta `mvn -f backend/pom.xml -Dtest=InventarioMensajeriaAisladaTest test`. La prueba declara la topología de la aplicación. Mantén esa variable desactivada cuando apuntes a servicios compartidos.
+- `InventarioMensajeriaAisladaTest` usa un RabbitMQ dedicado, Kafka embebido y H2 en memoria. Requiere una autorización específica y la configuración de [aislamiento RabbitMQ](RESILIENCIA_MENSAJERIA.md#prueba-con-rabbitmq-real-aislado). La prueba declara la topología de la aplicación en el vhost temporal.
 
 ## Evidencias para la Evaluación Parcial N.º 5
 
-1. Captura los servicios de Compose y los detalles de ambos tópicos con tres particiones, dos réplicas y retención de siete días.
+1. Captura los servicios de Compose y los detalles de ambos tópicos con tres particiones, RF 3, min ISR 2 y retención de siete días.
 2. Captura el alta con stock normal, el cambio a stock crítico, ambos mensajes en Kafka UI y el UUID compartido en las consultas HTTP.
 3. Captura ambos grupos con sus offsets y lag una vez procesados los mensajes.
 4. Muestra 401 sin JWT, 403 con JWT sin rol administrador, y 200/201 con el rol correcto. Demuestra 204 solo con un tópico descartable y 403 al intentar gestionar la eliminación de un tópico de negocio. Oculta tokens y credenciales.

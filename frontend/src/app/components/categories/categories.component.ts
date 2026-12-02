@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { InventoryService } from '../../services/inventory.service';
 import { AuthService } from '../../services/auth.service';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Category, CategoryRequest } from '../../models/category.model';
 
 @Component({
@@ -16,6 +17,7 @@ export class CategoriesComponent implements OnInit {
   private inventoryService = inject(InventoryService);
   private fb = inject(FormBuilder);
   public authService = inject(AuthService);
+  public permissions = toSignal(this.authService.inventoryPermissions$, { requireSync: true });
 
   public categories: Category[] = [];
   public isLoading: boolean = false;
@@ -45,6 +47,7 @@ export class CategoriesComponent implements OnInit {
   }
 
   public onSubmit(): void {
+    if (!this.permissions().create) return;
     if (this.categoryForm.invalid) {
       this.categoryForm.markAllAsTouched();
       return;

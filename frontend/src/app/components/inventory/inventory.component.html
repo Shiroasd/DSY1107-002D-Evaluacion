@@ -125,7 +125,7 @@
       </div>
 
       <!-- Add Product Button -->
-      <button (click)="openCreateModal()" class="btn-create-product">
+      <button *ngIf="permissions().create" (click)="openCreateModal()" class="btn-create-product">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M5 12h14"/>
           <path d="M12 5v14"/>
@@ -187,10 +187,11 @@
             </td>
             <td class="text-right">
               <div class="action-buttons">
+                <a routerLink="/movements" [queryParams]="{ productoId: product.id }" class="btn-action" title="Ver historial">Historial</a>
                 <button
-                  (click)="openEditModal(product)"
+                  *ngIf="permissions().update" (click)="openEditModal(product)"
                   class="btn-action edit"
-                  title="Editar Producto (Requiere Rol Admin)"
+                  title="Editar producto"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
@@ -198,9 +199,9 @@
                   </svg>
                 </button>
                 <button
-                  (click)="confirmDelete(product)"
+                  *ngIf="permissions().delete" (click)="confirmDelete(product)"
                   class="btn-action delete"
-                  title="Eliminar Producto (Requiere Rol Admin)"
+                  title="Eliminar producto"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M3 6h18"/>
@@ -259,13 +260,14 @@
         </div>
 
         <div class="action-buttons">
-          <button (click)="openEditModal(product)" class="btn-action edit" title="Editar">
+          <a routerLink="/movements" [queryParams]="{ productoId: product.id }" class="btn-action" title="Ver historial">Historial</a>
+          <button *ngIf="permissions().update" (click)="openEditModal(product)" class="btn-action edit" title="Editar">
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
               <path d="m15 5 4 4"/>
             </svg>
           </button>
-          <button (click)="confirmDelete(product)" class="btn-action delete" title="Eliminar">
+          <button *ngIf="permissions().delete" (click)="confirmDelete(product)" class="btn-action delete" title="Eliminar">
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 6h18"/>
               <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
@@ -279,7 +281,7 @@
 
   <!-- Product Modal (Create/Edit) -->
   <app-product-modal
-    *ngIf="isModalOpen"
+    *ngIf="isModalOpen && (selectedProduct ? permissions().update : permissions().create)"
     [product]="selectedProduct"
     [categories]="categories"
     [isSubmitting]="isSubmittingProduct"
@@ -288,7 +290,7 @@
   ></app-product-modal>
 
   <!-- Delete Confirmation Modal -->
-  <div *ngIf="productToDelete" class="modal-backdrop" (click)="cancelDelete()">
+  <div *ngIf="productToDelete && permissions().delete" class="modal-backdrop" (click)="cancelDelete()">
     <div class="modal-dialog-confirm" (click)="$event.stopPropagation()">
       <div class="confirm-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

@@ -16,13 +16,16 @@ import static com.retail.inventory.config.InventarioKafkaConfig.TOPIC;
 @RequiredArgsConstructor
 @Slf4j
 public class InventarioMovimientoConsumer {
+    public static final String LISTENER_ID = "inventario-historial";
     private final InventarioMovimientoValidator validator;
     private final MovimientoInventarioService service;
+    private final InventarioKafkaPersistence persistence;
 
-    @KafkaListener(topics = TOPIC, groupId = "${app.kafka.group-id}")
+    @KafkaListener(id = LISTENER_ID, topics = TOPIC, groupId = "${app.kafka.group-id}",
+        containerFactory = "inventarioKafkaListenerContainerFactory")
     public void consumir(ConsumerRecord<String, InventarioMovimientoEvent> record) {
         InventarioMovimientoEvent event = validator.validar(record);
-        boolean registrado = service.registrar(event);
+        boolean registrado = persistence.persist(record, event.eventId(), () -> service.registrar(event));
         log.info("Movimiento Kafka eventId={} productoId={} registrado={}", event.eventId(), event.productoId(), registrado);
     }
 }
