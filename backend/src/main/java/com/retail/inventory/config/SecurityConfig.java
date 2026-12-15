@@ -80,6 +80,11 @@ public class SecurityConfig {
                         .access((authentication, context) -> new AuthorizationDecision(h2ConsoleEnabled))
                         // Peticiones Preflight de CORS siempre permitidas
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        // Endpoints de Analítica, Movimientos y Alertas: exclusivos para rol Admin (debe ir antes de /api/v1/products/**)
+                        .requestMatchers("/api/v1/analytics/**", "/api/v1/movimientos/**",
+                                "/api/v1/products/*/movimientos", "/api/v1/movements/**", "/api/v1/alerts/**")
+                        .access((authentication, context) -> new AuthorizationDecision(
+                                azureJwtGrantedAuthoritiesConverter.hasExplicitAdminRole(authentication.get())))
                         // Endpoints GET accesibles para cualquier usuario autenticado
                         .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/**",
                                 "/api/v1/categories", "/api/v1/categories/**")
@@ -163,6 +168,4 @@ public class SecurityConfig {
                         && audiences.stream().allMatch(audience ->
                                 clientId.equals(audience) || appIdUri.equals(audience)));
     }
-
-
 }

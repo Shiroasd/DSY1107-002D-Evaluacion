@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { MsalRedirectComponent } from '@azure/msal-angular';
 import { authGuard } from './guards/auth.guard';
+import { adminGuard } from './guards/admin.guard';
 
 export const routes: Routes = [
   {
@@ -27,18 +28,18 @@ export const routes: Routes = [
     path: 'analytics',
     loadComponent: () => import('./components/inventory-analytics/inventory-analytics.component')
       .then(m => m.InventoryAnalyticsComponent),
-    canActivate: [authGuard]
+    canActivate: [authGuard, adminGuard]
   },
   {
     path: 'movements',
     loadComponent: () => import('./components/inventory-events/inventory-events.component').then(m => m.InventoryEventsComponent),
-    canActivate: [authGuard]
+    canActivate: [authGuard, adminGuard]
   },
   {
     path: 'alerts',
     loadComponent: () => import('./components/inventory-events/inventory-events.component').then(m => m.InventoryEventsComponent),
     data: { alerts: true },
-    canActivate: [authGuard]
+    canActivate: [authGuard, adminGuard]
   },
   {
     path: '**',

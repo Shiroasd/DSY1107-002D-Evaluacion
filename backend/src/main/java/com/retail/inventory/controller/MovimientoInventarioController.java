@@ -15,7 +15,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestController
 @RequiredArgsConstructor
-@PreAuthorize("isAuthenticated()")
+@PreAuthorize("hasAnyAuthority('ROLE_Admin', 'ROLE_ADMIN')")
 public class MovimientoInventarioController {
     private final MovimientoInventarioService service;
 

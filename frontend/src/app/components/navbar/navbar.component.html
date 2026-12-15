@@ -33,9 +33,13 @@
         </svg>
         <span>Categorías</span>
       </a>
-      <a routerLink="/analytics" routerLinkActive="active" class="nav-link">Analítica</a>
-      <a routerLink="/movements" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">Movimientos</a>
-      <a routerLink="/alerts" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">Alertas Kafka</a>
+
+      <!-- Exclusivo para Administrador -->
+      <ng-container *ngIf="(authService.currentUser$ | async)?.isAdmin">
+        <a routerLink="/analytics" routerLinkActive="active" class="nav-link">Analítica</a>
+        <a routerLink="/movements" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">Movimientos</a>
+        <a routerLink="/alerts" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">Alertas Kafka</a>
+      </ng-container>
     </nav>
 
     <!-- User Section & Auth Controls -->

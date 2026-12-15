@@ -18,7 +18,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/analytics/inventory")
-@PreAuthorize("isAuthenticated()")
+@PreAuthorize("hasAnyAuthority('ROLE_Admin', 'ROLE_ADMIN')")
 @RequiredArgsConstructor
 public class AnaliticaInventarioController {
     private final AnaliticaInventarioService service;
