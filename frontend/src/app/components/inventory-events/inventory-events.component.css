@@ -1,0 +1,27 @@
+.events-view h1 { margin: 0; }
+.events-header, .events-meta, .events-pages { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1.25rem; }
+.events-header { justify-content: space-between; }
+.events-header p, .events-note, .events-meta { color: var(--text-secondary, #a9b9d3); }
+.events-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: .75rem; margin-top: 1rem; }
+.events-filters label { display: grid; gap: .35rem; font-weight: 600; }
+.events-filters input, .events-filters select {
+  width: 100%; min-width: 0; padding: .65rem; border: 1px solid #657490;
+  border-radius: .55rem; color: #f1f5ff; background: #152137; color-scheme: dark;
+}
+.events-view a { color: #9dd9ff; text-decoration: underline; }
+.events-view :is(a, button, input, select, [tabindex]):focus-visible { outline: 2px solid #8de3ff; outline-offset: 3px; }
+.events-note { margin: .65rem 0; font-size: .875rem; }
+.events-view :is(.empty-state, .loading-state) { color: #bacbe4; }
+.events-table { min-width: 780px; }
+.events-table :is(code, small, td a) { display: block; margin-top: .25rem; }
+.events-table code { overflow-wrap: anywhere; font-size: .75rem; }
+.events-table .correlated-event { background: #223b59; }
+.event-badge { display: inline-block; padding: .25rem .55rem; border-radius: .4rem; font-weight: 700; background: #253855; color: #e6efff; }
+.event-badge[data-kind="ENTRADA"] { background: #17483c; color: #a9f6dc; }
+.event-badge[data-kind="SALIDA"], .event-badge[data-kind="ALERTA"] { background: #5b2837; color: #ffdce5; }
+.event-badge[data-kind="AJUSTE"] { background: #574417; color: #ffecaa; }
+.events-error { border-left: 3px solid #ff9ea8; background: #472632; color: #ffe1e6; padding: .7rem 1rem; border-radius: .3rem; }
+.events-pages { justify-content: center; margin-top: 1rem; }
+@media (max-width: 640px) {
+  .events-view { padding-inline: 1rem; }
+}

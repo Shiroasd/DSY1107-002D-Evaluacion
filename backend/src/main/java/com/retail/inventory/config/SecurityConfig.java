@@ -1,0 +1,168 @@
+package com.retail.inventory.config;
+
+import com.retail.inventory.exception.CustomAccessDeniedHandler;
+import com.retail.inventory.exception.CustomAuthenticationEntryPoint;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+import java.util.List;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity(prePostEnabled = true)
+public class SecurityConfig {
+
+    private final AzureJwtGrantedAuthoritiesConverter azureJwtGrantedAuthoritiesConverter;
+    private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
+    private final CustomAccessDeniedHandler customAccessDeniedHandler;
+
+    @Autowired
+    public SecurityConfig(AzureJwtGrantedAuthoritiesConverter azureJwtGrantedAuthoritiesConverter,
+                          CustomAuthenticationEntryPoint customAuthenticationEntryPoint,
+                          CustomAccessDeniedHandler customAccessDeniedHandler) {
+        this.azureJwtGrantedAuthoritiesConverter = azureJwtGrantedAuthoritiesConverter;
+        this.customAuthenticationEntryPoint = customAuthenticationEntryPoint;
+        this.customAccessDeniedHandler = customAccessDeniedHandler;
+    }
+
+    @Value("${spring.cloud.azure.active-directory.credential.client-id:afcd0a4e-f3f3-4934-9861-4d8d13cecc30}")
+    private String clientId;
+
+    @Value("${spring.cloud.azure.active-directory.app-id-uri:api://afcd0a4e-f3f3-4934-9861-4d8d13cecc30}")
+    private String appIdUri;
+
+    @Value("${spring.cloud.azure.active-directory.profile.tenant-id:73d72038-30bf-4ab9-85bc-a402de679470}")
+    private String tenantId;
+
+    @Value("${spring.h2.console.enabled:false}")
+    private boolean h2ConsoleEnabled;
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfig corsConfig) throws Exception {
+        http
+                // CORS para clientes web de otro origen
+                .cors(cors -> cors.configurationSource(corsConfig.configurationSource()))
+
+                // Deshabilitar CSRF dado que el Resource Server es Stateless con Bearer Tokens
+                .csrf(AbstractHttpConfigurer::disable)
+
+                // Permitir iframes para consola H2 en desarrollo
+                .headers(headers -> headers.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin))
+
+                // Política de sesión Stateless
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+
+                // Configuración de autorización de endpoints
+                .authorizeHttpRequests(auth -> auth
+                        // Consola H2 para inspección de datos locales
+                        .requestMatchers(HttpMethod.GET, "/healthz").permitAll()
+                        .requestMatchers("/actuator", "/actuator/**").denyAll()
+                        .requestMatchers("/h2-console", "/h2-console/**")
+                        .access((authentication, context) -> new AuthorizationDecision(h2ConsoleEnabled))
+                        // Peticiones Preflight de CORS siempre permitidas
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        // Endpoints GET accesibles para cualquier usuario autenticado
+                        .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/**",
+                                "/api/v1/categories", "/api/v1/categories/**")
+                        .authenticated()
+                        // Endpoints de creación y modificación: Validan rol Admin o permisos/scopes
+                        // delegados (ej. OT.Create)
+                        .requestMatchers(HttpMethod.POST, "/api/v1/products", "/api/v1/products/**",
+                                "/api/v1/categories", "/api/v1/categories/**")
+                        .hasAnyAuthority("ROLE_Admin", "ROLE_ADMIN", "SCOPE_OT.Create", "OT.Create")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/products", "/api/v1/products/**",
+                                "/api/v1/categories", "/api/v1/categories/**")
+                        .hasAnyAuthority("ROLE_Admin", "ROLE_ADMIN", "SCOPE_OT.Create", "OT.Create", "SCOPE_OT.Update",
+                                "OT.Update")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/products", "/api/v1/products/**",
+                                "/api/v1/categories", "/api/v1/categories/**")
+                        .hasAnyAuthority("ROLE_Admin", "ROLE_ADMIN", "SCOPE_OT.Delete", "OT.Delete")
+                        // Endpoints de administración dinámica de RabbitMQ: requiere rol Admin o scope OT.Admin
+                        .requestMatchers("/api/v1/admin/rabbitmq/**")
+                        .hasAnyAuthority("ROLE_Admin", "ROLE_ADMIN", "SCOPE_OT.Admin", "OT.Admin")
+                        .requestMatchers("/api/v1/admin/kafka/**")
+                        .access((authentication, context) -> new AuthorizationDecision(
+                                azureJwtGrantedAuthoritiesConverter.hasExplicitAdminRole(authentication.get())))
+                        // Cualquier otra solicitud requiere autenticación
+                        .anyRequest().authenticated())
+
+                // Manejo de excepciones en la cadena de filtros de seguridad
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(customAuthenticationEntryPoint)
+                        .accessDeniedHandler(customAccessDeniedHandler))
+
+                // Configuración de OAuth2 Resource Server con validación JWT
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
+                        .authenticationEntryPoint(customAuthenticationEntryPoint)
+                        .accessDeniedHandler(customAccessDeniedHandler));
+
+        return http.build();
+    }
+
+    @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(azureJwtGrantedAuthoritiesConverter);
+        return converter;
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder() {
+        // Claves públicas de firma del tenant de Microsoft Entra ID.
+        String jwkSetUri = "https://login.microsoftonline.com/" + tenantId + "/discovery/v2.0/keys";
+        NimbusJwtDecoder jwtDecoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+
+        // 1. Validador de vigencia de tiempo (exp y nbf)
+        OAuth2TokenValidator<Jwt> timestampValidator = new org.springframework.security.oauth2.jwt.JwtTimestampValidator();
+
+        // 2. Validador de Emisor (solo formato v2.0 y v1.0 del tenant configurado)
+        OAuth2TokenValidator<Jwt> issuerValidator = token -> {
+            if (token.getIssuer() != null) {
+                String iss = token.getIssuer().toString();
+                if (iss.equals("https://login.microsoftonline.com/" + tenantId + "/v2.0") ||
+                        iss.equals("https://sts.windows.net/" + tenantId + "/")) {
+                    return OAuth2TokenValidatorResult.success();
+                }
+            }
+            return OAuth2TokenValidatorResult.failure(
+                    new OAuth2Error("invalid_token", "Emisor no reconocido", null));
+        };
+
+        OAuth2TokenValidator<Jwt> expirationRequired = new JwtClaimValidator<java.time.Instant>("exp",
+                java.util.Objects::nonNull);
+        OAuth2TokenValidator<Jwt> audienceValidator = cloudStockAudience(clientId, appIdUri);
+
+        jwtDecoder.setJwtValidator(
+                new DelegatingOAuth2TokenValidator<>(timestampValidator, expirationRequired, issuerValidator, audienceValidator));
+        return jwtDecoder;
+    }
+
+    static OAuth2TokenValidator<Jwt> cloudStockAudience(String clientId, String appIdUri) {
+        return new JwtClaimValidator<List<String>>("aud", audiences ->
+                audiences != null && !audiences.isEmpty()
+                        && audiences.stream().allMatch(audience ->
+                                clientId.equals(audience) || appIdUri.equals(audience)));
+    }
+
+
+}

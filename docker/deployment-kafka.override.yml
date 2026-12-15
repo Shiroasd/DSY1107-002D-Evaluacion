@@ -1,0 +1,23 @@
+x-private-broker: &private-broker
+  ports: !reset []
+  restart: unless-stopped
+
+services:
+  zookeeper:
+    restart: unless-stopped
+  zookeeper2:
+    restart: unless-stopped
+  zookeeper3:
+    restart: unless-stopped
+  kafka1:
+    <<: *private-broker
+  kafka2:
+    <<: *private-broker
+  kafka3:
+    <<: *private-broker
+  kafka-ui:
+    profiles: [admin]
+    restart: unless-stopped
+    ports: !override ["127.0.0.1:${DEPLOY_KAFKA_UI_PORT:-18085}:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_READONLY: "true"

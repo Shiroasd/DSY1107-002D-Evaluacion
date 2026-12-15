@@ -1,0 +1,30 @@
+Extracto verificado de logs de ejecucion (mvnw.cmd verify, 2026-12-02T19:17-19:18-03:00):
+
+1) Concurrencia 3 en consumer groups (InventarioKafkaConcurrencyTest):
+[GroupCoordinator 0]: Stabilized group inventario-historial-group generation 1 (__consumer_offsets-1) with 3 members
+Finished assignment for group at generation 1: {consumer-inventario-historial-group-7-...=Assignment(partitions=[inventario.movimientos-0]), consumer-inventario-historial-group-8-...=Assignment(partitions=[inventario.movimientos-1]), consumer-inventario-historial-group-9-...=Assignment(partitions=[inventario.movimientos-2])}
+[GroupCoordinator 0]: Stabilized group inventario-alertas-group generation 2 (__consumer_offsets-0) with 3 members
+[GroupCoordinator 0]: Stabilized group inventario-analitica-group generation 2 (__consumer_offsets-4) with 3 members
+
+2) Flujo de negocio y correlacion de UUID en ambos topicos (InventarioKafkaIntegrationTest):
+c.r.i.s.i.InventarioMovimientoProducer   : Movimiento publicado topic=inventario.movimientos eventId=ea82cead-75fc-45b1-84f2-e14d71b28560 productoId=100 partition=0 offset=0
+c.r.i.s.i.InventarioMovimientoProducer   : Movimiento publicado topic=inventario.movimientos eventId=27f3ea6d-bbbd-42de-8594-8ef499c41ba2 productoId=100 partition=0 offset=1
+c.r.i.s.impl.InventarioAlertaProducer    : Alerta Kafka publicada topic=inventario.alertas eventId=2f9f7f4e-e24c-489f-a9ff-0f393c669c72 productoId=100 partition=0 offset=0
+c.r.i.s.i.InventarioMovimientoProducer   : Movimiento publicado topic=inventario.movimientos eventId=2f9f7f4e-e24c-489f-a9ff-0f393c669c72 productoId=100 partition=0 offset=2
+c.r.i.c.InventarioMovimientoConsumer     : Movimiento Kafka eventId=2f9f7f4e-e24c-489f-a9ff-0f393c669c72 productoId=100 registrado=true
+c.r.i.c.InventarioAnaliticaConsumer      : Analitica Kafka eventId=2f9f7f4e-e24c-489f-a9ff-0f393c669c72 productoId=100 aplicado=true
+c.r.i.consumer.InventarioAlertaConsumer  : Alerta Kafka procesada eventId=2f9f7f4e-e24c-489f-a9ff-0f393c669c72 productoId=100 stock=3 umbral=3 registrada=true
+
+3) Idempotencia, manejo de JSON malformado/invalido y derivacion a DLQ Kafka:
+c.r.i.c.InventarioMovimientoConsumer     : Movimiento Kafka eventId=f5035d9e-13c6-4048-aef4-2f741982c0fa productoId=999999 registrado=true
+c.r.i.c.InventarioMovimientoConsumer     : Movimiento Kafka eventId=f5035d9e-13c6-4048-aef4-2f741982c0fa productoId=999999 registrado=false
+c.r.i.config.InventarioKafkaConfig       : Evento Kafka invalido descartado: topic=inventario.movimientos partition=0 offset=5 eventId=null error=JsonParseException
+c.r.i.config.InventarioKafkaConfig       : Evento Kafka derivado a DLQ: dlqTopic=inventario.movimientos.dlq originalPartition=0 originalOffset=5
+c.r.i.config.InventarioKafkaConfig       : Evento Kafka invalido descartado: topic=inventario.movimientos partition=0 offset=6 eventId=d663a9b1-aad7-48cc-9a83-e5ace553d18b error=EventoInvalidoException
+c.r.i.config.InventarioKafkaConfig       : Evento Kafka derivado a DLQ: dlqTopic=inventario.movimientos.dlq originalPartition=0 originalOffset=6
+
+4) Reintentos, detencion controlada, preservacion de offset y reanudacion via /api/v1/admin/kafka/listeners/{id}/resume:
+Verificado en InventarioKafkaIntegrationTest.analyticsRollsBackAtomicallyAndResumesFromUncommittedOffset y InventarioKafkaRecoveryTest.prolongedFailurePreservesOffsetsAndReplaysAfterControlledRestart (ambas aprobadas).
+
+5) Rebalanceo multi-miembro en consumer group (2 -> 3 -> 2 miembros sobre 3 particiones):
+Verificado en InventarioKafkaIntegrationTest.consumerGroupDistributesPartitionsAndRebalancesAcrossMembers (aprobada).

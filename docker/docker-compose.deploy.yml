@@ -1,0 +1,115 @@
+name: cloudstock-deploy
+
+include:
+  - path:
+      - docker-compose.kafka.yml
+      - deployment-kafka.override.yml
+
+x-rabbit: &rabbit
+  image: rabbitmq:3.13-management
+  entrypoint: ["/bin/sh", "/usr/local/bin/cloudstock-rabbitmq-bootstrap"]
+  command: ["rabbitmq-server"]
+  restart: unless-stopped
+  mem_limit: 640m
+  networks: [data]
+  environment:
+    RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Define RABBITMQ_USER}
+    RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?Define RABBITMQ_PASS}
+    RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE:?Define RABBITMQ_ERLANG_COOKIE}
+  healthcheck:
+    test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+    interval: 15s
+    timeout: 10s
+    retries: 12
+
+services:
+  rabbit1:
+    <<: *rabbit
+    hostname: rabbit1
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/90-cluster.conf:ro
+      - ./rabbitmq-bootstrap.sh:/usr/local/bin/cloudstock-rabbitmq-bootstrap:ro
+      - rabbit1-deploy:/var/lib/rabbitmq
+  rabbit2:
+    <<: *rabbit
+    hostname: rabbit2
+    depends_on:
+      rabbit1:
+        condition: service_healthy
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/conf.d/90-cluster.conf:ro
+      - ./rabbitmq-bootstrap.sh:/usr/local/bin/cloudstock-rabbitmq-bootstrap:ro
+      - rabbit2-deploy:/var/lib/rabbitmq
+
+  postgres:
+    image: postgres:16-bookworm
+    profiles: [database]
+    restart: unless-stopped
+    mem_limit: 512m
+    networks: [data]
+    environment:
+      POSTGRES_DB: inventorydb
+      POSTGRES_USER: ${POSTGRES_USER:-cloudstock}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres-deploy:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ${BACKEND_IMAGE:-cloudstock-backend:phase6}
+    restart: unless-stopped
+    mem_limit: 1024m
+    networks: [web, data, kafka-net]
+    environment:
+      PORT: "8080"
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?Define SPRING_DATASOURCE_URL}
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:?Define SPRING_DATASOURCE_USERNAME}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Define SPRING_DATASOURCE_PASSWORD}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}
+      SPRING_RABBITMQ_ADDRESSES: rabbit1:5672,rabbit2:5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:?Define RABBITMQ_USER}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASS:?Define RABBITMQ_PASS}
+      KAFKA_BOOTSTRAP_SERVERS: kafka1:29092,kafka2:29092,kafka3:29092
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:?Define AZURE_TENANT_ID}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:?Define AZURE_CLIENT_ID}
+      AZURE_APP_ID_URI: ${AZURE_APP_ID_URI:?Define AZURE_APP_ID_URI}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+      rabbit1:
+        condition: service_healthy
+      rabbit2:
+        condition: service_healthy
+      kafka1:
+        condition: service_healthy
+      kafka2:
+        condition: service_healthy
+      kafka3:
+        condition: service_healthy
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-cloudstock-frontend:phase6}
+    restart: unless-stopped
+    mem_limit: 128m
+    networks: [web]
+    ports: ["127.0.0.1:${DEPLOY_WEB_PORT:-18080}:8080"]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+networks:
+  web:
+  data:
+    internal: true
+
+volumes:
+  rabbit1-deploy:
+  rabbit2-deploy:
+  postgres-deploy:

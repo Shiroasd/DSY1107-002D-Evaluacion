@@ -1,0 +1,20 @@
+# Evidencias EP5 — CloudStock Pro
+
+Carpeta organizada con la evidencia técnica verificada en la sesión del **2 de diciembre de 2026** sobre la rama `develop` para los **nueve indicadores oficiales EP5** y los **requisitos adicionales**.
+
+> **Nota de transparencia técnica:** Las evidencias de esta carpeta fueron generadas mediante ejecución real de Maven (`mvnw.cmd verify` con EmbeddedKafka y H2 en memoria), Node/TypeScript/Angular (`npm test`, `tsc`, `ng build --configuration production`) y validación de manifiestos Docker Compose (`docker compose ... config --quiet`). El daemon de Docker Desktop estuvo detenido durante esta estación de trabajo, por lo que las pruebas contra contenedores en vivo (`InventarioMensajeriaAisladaTest`, Kafka 3-brokers, Kafka UI y RabbitMQ de 2 nodos) deben ejecutarse al iniciar Docker Desktop siguiendo el [README principal](../README.md).
+
+## Índice por indicador EP5
+
+| Indicador / Requisito | Cobertura implementada | Archivo de evidencia |
+|---|---|---|
+| **1. Configuración del cliente Kafka (12 pts)** | `application.yml`, `application-prod.yml`, `InventarioKafkaConfig.java` (`acks=all`, idempotencia, `ErrorHandlingDeserializer`, 3 grupos, `listener-concurrency`, `dlq-enabled`) | [01-pruebas-backend-maven.txt](01-pruebas-backend-maven.txt), [02-kafka-flujo-dlq-rebalanceo.txt](02-kafka-flujo-dlq-rebalanceo.txt) |
+| **2. Productores y consumidores para dos tópicos (12 pts)** | `inventario.movimientos` (`InventarioMovimientoEvent`) e `inventario.alertas` (`InventarioAlertaEvent`), productores y 3 consumidores integrados | [02-kafka-flujo-dlq-rebalanceo.txt](02-kafka-flujo-dlq-rebalanceo.txt) |
+| **3. Microservicio administrador Kafka (6 pts)** | `KafkaAdminController` (`/api/v1/admin/kafka/topics*`, `/consumer-groups*`, `/listeners*`) + `KafkaConsumerGroupService` protegidos con rol `Admin` | [01-pruebas-backend-maven.txt](01-pruebas-backend-maven.txt), [04-docker-compose-y-scripts.txt](04-docker-compose-y-scripts.txt) |
+| **4. Productores Kafka (14 pts)** | `InventarioMovimientoProducer` + `InventarioAlertaProducer` (`AFTER_COMMIT`, validación, clave `productoId`, manejo de fallos síncronos/asíncronos) | [01-pruebas-backend-maven.txt](01-pruebas-backend-maven.txt), [02-kafka-flujo-dlq-rebalanceo.txt](02-kafka-flujo-dlq-rebalanceo.txt) |
+| **5. Consumidores Kafka (14 pts)** | `@KafkaListener` desacoplados, idempotencia por UUID (`eventId`), proyección analítica transaccional | [02-kafka-flujo-dlq-rebalanceo.txt](02-kafka-flujo-dlq-rebalanceo.txt) |
+| **6. Manejo de errores (12 pts)** | `ErrorHandlingDeserializer`, `CommonDelegatingErrorHandler`, DLQ Kafka (`inventario.*.dlq` vía `DeadLetterPublishingRecoverer`), reintentos JPA (3×1s), `CommonContainerStoppingErrorHandler` + `/listeners/{id}/resume` | [02-kafka-flujo-dlq-rebalanceo.txt](02-kafka-flujo-dlq-rebalanceo.txt) |
+| **7. Administración de tópicos (12 pts)** | 3 particiones, RF 3, `min.insync.replicas=2`, `retention.ms=604800000`, `cleanup.policy=delete` en código y Compose | [01-pruebas-backend-maven.txt](01-pruebas-backend-maven.txt), [04-docker-compose-y-scripts.txt](04-docker-compose-y-scripts.txt) |
+| **8. Consumer groups (12 pts)** | 3 grupos independientes, `KAFKA_LISTENER_CONCURRENCY=3` repartiendo 3 particiones en 3 miembros, y rebalanceo 2→3→2 verificado | [02-kafka-flujo-dlq-rebalanceo.txt](02-kafka-flujo-dlq-rebalanceo.txt) |
+| **9. Administración por microservicio o scripts (6 pts)** | `scripts/kafka-admin.ps1`, `scripts/kafka-admin.sh` y `Retail_Inventory_API.postman_collection.json` | [04-docker-compose-y-scripts.txt](04-docker-compose-y-scripts.txt) |
+| **Frontend Angular, JWT, RabbitMQ y Compose** | Angular 17.3 (`npm test` 6/6, `tsc` 0 errores, `ng build` 603,54 kB), `ProductSecurityTest`, `RabbitAdminSecurityTest`, `MessageAckHandlerTest`, `ConsumerTest`, validación `docker compose config --quiet` | [03-frontend-angular-build.txt](03-frontend-angular-build.txt), [01-pruebas-backend-maven.txt](01-pruebas-backend-maven.txt), [04-docker-compose-y-scripts.txt](04-docker-compose-y-scripts.txt) |

@@ -1,0 +1,49 @@
+x-kafka-aws: &kafka-aws
+  KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT
+  KAFKA_MIN_INSYNC_REPLICAS: "2"
+  KAFKA_LOG_RETENTION_MS: "604800000"
+  KAFKA_LOG_CLEANUP_POLICY: delete
+
+services:
+  kafka1:
+    environment:
+      <<: *kafka-aws
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka1:29092
+  kafka2:
+    environment:
+      <<: *kafka-aws
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka2:29092
+  kafka3:
+    environment:
+      <<: *kafka-aws
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka3:29092
+  kafka-ui:
+    mem_limit: 384m
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx192m"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+  backend:
+    image: ${BACKEND_IMAGE:?Define BACKEND_IMAGE}
+    environment:
+      SPRING_PROFILES_ACTIVE: aws
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      KAFKA_TOPIC_REPLICATION_FACTOR: "3"
+      KAFKA_TOPIC_MIN_ISR: "2"
+      JAVA_TOOL_OPTIONS: "-Xmx512m"
+    volumes:
+      - type: bind
+        source: ${RDS_CA_BUNDLE:?Define RDS_CA_BUNDLE}
+        target: /run/cloudstock/rds-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:18080:8080"
+  frontend:
+    profiles: [local-preview]
+    ports: !override ["127.0.0.1:14200:8080"]

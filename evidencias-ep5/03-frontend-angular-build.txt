@@ -1,0 +1,14 @@
+Comandos ejecutados en frontend/ (Node v26.13.1):
+1) npm.cmd ci --no-audit --no-fund -> added 807 packages in 33s
+2) npm.cmd test -> 6/6 pruebas aprobadas (0 fallos, 0 omitidas)
+   - filters movement pages by product, SKU, type and inclusive local dates
+   - filters historical alerts independently of the product current stock
+   - matches Spring write permissions for readers, delegated scopes and admins
+   - polling ignores overlapping triggers and preserves empty or filled results after transient failure
+   - 401 and 403 stop automatic requests until explicit retry
+   - changing accounts cancels the old response while refreshing the same profile is inert
+3) .\node_modules\.bin\tsc.cmd --project tsconfig.app.json --noEmit -> exit 0 (0 errores)
+4) npm.cmd run build (ng build --configuration production) -> exit 0 (7.423 s)
+   - Initial total: 603.54 kB (Estimated transfer size: 146.66 kB)
+   - Lazy chunks generados para inventory, categories, inventory-events, inventory-analytics y landing
+   - Output location: frontend/dist/retail-inventory-spa

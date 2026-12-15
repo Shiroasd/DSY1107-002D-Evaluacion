@@ -1,0 +1,93 @@
+<section class="inventory-view-container events-view" aria-labelledby="events-title">
+  <header class="events-header">
+    <div>
+      <h1 id="events-title">{{ alerts ? 'Alertas de stock crítico' : 'Historial de movimientos' }}</h1>
+      <p>{{ alerts ? 'Eventos históricos de Kafka. El stock y el umbral corresponden al momento de la alerta.' : 'Entradas, salidas y creaciones registradas por Kafka.' }}</p>
+    </div>
+    <button type="button" class="btn-secondary" [disabled]="state.loading" (click)="refreshNow()">Actualizar</button>
+  </header>
+
+  <div class="events-meta">
+    <span *ngIf="state.data as result">{{ result.page.totalElements | number }} {{ alerts ? 'alertas registradas' : 'movimientos registrados' }}</span>
+    <span *ngIf="state.updatedAt as updated">Actualizado {{ updated | date:'HH:mm:ss' }}</span>
+    <span *ngIf="state.loading && state.data" role="status">Actualizando…</span>
+    <span *ngIf="productId">Producto #{{ productId }} · <a routerLink="/movements">Ver todos</a></span>
+    <span *ngIf="linkedEventId">UUID asociado <code>{{ linkedEventId }}</code></span>
+    <a *ngIf="alerts" routerLink="/inventory">Consultar stock vigente en Inventario</a>
+  </div>
+
+  <div class="events-filters" aria-label="Filtros de eventos">
+    <label>Producto o SKU<input type="search" [(ngModel)]="filters.search" placeholder="Nombre, SKU o ID"></label>
+    <label *ngIf="!alerts">Tipo
+      <select [(ngModel)]="filters.kind">
+        <option value="">Todos</option>
+        <option *ngFor="let kind of kinds" [value]="kind">{{ label[kind] }}</option>
+      </select>
+    </label>
+    <label>Desde<input type="date" [(ngModel)]="filters.from"></label>
+    <label>Hasta<input type="date" [(ngModel)]="filters.until"></label>
+    <label *ngIf="!alerts">Orden
+      <select [ngModel]="order" (ngModelChange)="changeOrder($event)">
+        <option value="desc">Más recientes</option>
+        <option value="asc">Más antiguos</option>
+      </select>
+    </label>
+    <label *ngIf="alerts">Orden de esta página
+      <select [(ngModel)]="alertOrder">
+        <option value="desc">Más recientes</option>
+        <option value="asc">Más antiguas</option>
+      </select>
+    </label>
+  </div>
+  <p class="events-note">La búsqueda y los filtros se aplican a esta página.<ng-container *ngIf="alerts"> El servidor pagina desde la alerta más reciente.</ng-container></p>
+
+  <p *ngIf="state.error !== null" class="events-error" role="alert">
+    {{ errorText(state.error) }}<ng-container *ngIf="state.data"> Se muestra la última consulta exitosa.</ng-container>
+  </p>
+  <p *ngIf="state.loading && !state.data" class="loading-state" role="status">Cargando eventos…</p>
+  <ng-container *ngIf="state.data as result">
+    <ng-container *ngIf="rows as visible">
+      <p *ngIf="!visible.length" class="empty-state">{{ result.page.totalElements ? 'Esta página no tiene resultados para los filtros.' : 'Aún no hay eventos registrados.' }}</p>
+      <div *ngIf="visible.length" class="table-card table-responsive" tabindex="0" aria-label="Tabla de eventos">
+        <table class="inventory-table events-table">
+          <thead><tr>
+            <th scope="col">Fecha y hora</th><th scope="col">Producto y SKU</th><th scope="col">Evento</th>
+            <ng-container *ngIf="alerts; else movementHeaders">
+              <th scope="col">Stock en el evento</th><th scope="col">Umbral aplicado</th>
+            </ng-container>
+            <ng-template #movementHeaders>
+              <th scope="col">Stock anterior</th><th scope="col">Stock nuevo</th><th scope="col">Variación</th>
+            </ng-template>
+            <th scope="col">Responsable</th>
+          </tr></thead>
+          <tbody><tr *ngFor="let row of visible; trackBy: trackEvent" [class.correlated-event]="linkedEventId === row.eventId">
+            <td>{{ row.fecha | date:'dd/MM/yyyy HH:mm:ss' }}</td>
+            <td><strong>{{ row.nombre }}</strong><small>{{ row.sku || 'Sin SKU' }} · #{{ row.productoId }}</small></td>
+            <td>
+              <span *ngIf="movement(row) as item" [attr.data-kind]="item.tipo" class="event-badge">{{ label[item.tipo] }}</span>
+              <span *ngIf="alerts" class="event-badge" data-kind="ALERTA">Stock crítico registrado</span>
+              <code>{{ row.eventId }}</code>
+              <span *ngIf="linkedEventId === row.eventId">Movimiento asociado a la alerta</span>
+              <a *ngIf="alerts" routerLink="/movements" [queryParams]="{ productoId: row.productoId, evento: row.eventId }">Buscar movimiento asociado</a>
+            </td>
+            <ng-container *ngIf="movement(row) as item">
+              <td>{{ item.stockAnterior | number }}</td>
+              <td>{{ item.stockNuevo | number }}</td>
+              <td>{{ item.diferencia > 0 ? '+' : '' }}{{ item.diferencia | number }}</td>
+              <td>{{ item.usuario || '—' }}</td>
+            </ng-container>
+            <ng-container *ngIf="alert(row) as item">
+              <td>{{ item.stockActual | number }}</td><td>{{ item.umbral | number }}</td>
+              <td>{{ item.usuarioResponsable || '—' }}</td>
+            </ng-container>
+          </tr></tbody>
+        </table>
+      </div>
+    </ng-container>
+    <nav class="events-pages" *ngIf="result.page.totalPages > 1" aria-label="Paginación de eventos">
+      <button type="button" class="btn-secondary" [disabled]="result.page.number === 0" (click)="changePage(result.page.number - 1)">Anterior</button>
+      <span>Página {{ result.page.number + 1 }} de {{ result.page.totalPages }}</span>
+      <button type="button" class="btn-secondary" [disabled]="result.page.number + 1 >= result.page.totalPages" (click)="changePage(result.page.number + 1)">Siguiente</button>
+    </nav>
+  </ng-container>
+</section>
